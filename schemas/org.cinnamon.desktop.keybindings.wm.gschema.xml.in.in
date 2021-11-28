@@ -127,6 +127,14 @@
       <default>[]</default>
       <summary>Reverse switch applications</summary>
     </key>
+    <key type="as" name="switch-applications">
+      <default>[]</default>
+      <summary>Switch applications</summary>
+    </key>
+    <key type="as" name="switch-applications-backward">
+      <default>[]</default>
+      <summary>Reverse switch applications</summary>
+    </key>
     <key type="as" name="switch-panels">
       <default><![CDATA[['<Control><Alt>Tab']]]></default>
       <summary>Switch system controls</summary>
