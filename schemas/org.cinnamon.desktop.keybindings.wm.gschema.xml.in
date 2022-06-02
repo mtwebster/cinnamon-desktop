@@ -22,19 +22,23 @@
     </key>
 
     <key type="as" name="push-snap-left">
-      <default><![CDATA[['<Control><Super>Left']]]></default>
+      <default>[]</default>
+      <summary>obsolete</summary>
     </key>
 
     <key type="as" name="push-snap-right">
-      <default><![CDATA[['<Control><Super>Right']]]></default>
+      <default>[]</default>
+      <summary>obsolete</summary>
     </key>
 
     <key type="as" name="push-snap-up">
-      <default><![CDATA[['<Control><Super>Up']]]></default>
+      <default>[]</default>
+      <summary>obsolete</summary>
     </key>
 
     <key type="as" name="push-snap-down">
-      <default><![CDATA[['<Control><Super>Down']]]></default>
+      <default>[]</default>
+      <summary>obsolete</summary>
     </key>
 
     <key type="as" name="tab-popup-select">
@@ -343,5 +347,14 @@
       <default>[]</default>
       <summary>Decrease the opacity of the current window</summary>
     </key>
+    <key name="switch-monitor" type="as">
+      <default><![CDATA[['<Super>p','XF86Display']]]></default>
+      <summary>Switch monitor configurations</summary>
+    </key>
+    <key name="rotate-monitor" type="as">
+      <default><![CDATA[['XF86RotateWindows']]]></default>
+      <summary>Rotates the built-in monitor configuration</summary>
+    </key>
+
   </schema>
 </schemalist>
