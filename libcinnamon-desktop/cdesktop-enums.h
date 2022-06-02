@@ -250,8 +250,8 @@ typedef enum
         C_DESKTOP_MEDIA_KEY_HELP,
         C_DESKTOP_MEDIA_KEY_TERMINAL,
         C_DESKTOP_MEDIA_KEY_WWW,
-        C_DESKTOP_MEDIA_KEY_VIDEO_OUT,
-        C_DESKTOP_MEDIA_KEY_ROTATE_VIDEO,
+        C_DESKTOP_MEDIA_KEY_VIDEO_OUT, // obsolete - handled in muffin now. Skipped in keybindings.js
+        C_DESKTOP_MEDIA_KEY_ROTATE_VIDEO, // obsolete ^^
         C_DESKTOP_MEDIA_KEY_ROTATE_VIDEO_LOCK,
         C_DESKTOP_MEDIA_KEY_SCREENREADER,
         C_DESKTOP_MEDIA_KEY_ON_SCREEN_KEYBOARD,
@@ -311,8 +311,8 @@ __attribute__((unused)) static const char *media_keys[] = {
         [C_DESKTOP_MEDIA_KEY_HELP] = "help",
         [C_DESKTOP_MEDIA_KEY_TERMINAL] = "terminal",
         [C_DESKTOP_MEDIA_KEY_WWW] = "www",
-        [C_DESKTOP_MEDIA_KEY_VIDEO_OUT] = "video-outputs",
-        [C_DESKTOP_MEDIA_KEY_ROTATE_VIDEO] = "video-rotation",
+        [C_DESKTOP_MEDIA_KEY_VIDEO_OUT] = "switch-monitor", // obsolete
+        [C_DESKTOP_MEDIA_KEY_ROTATE_VIDEO] = "rotate-monitor", // obsolete
         [C_DESKTOP_MEDIA_KEY_ROTATE_VIDEO_LOCK] = "video-rotation-lock",
         [C_DESKTOP_MEDIA_KEY_SCREENREADER] = "screenreader",
         [C_DESKTOP_MEDIA_KEY_ON_SCREEN_KEYBOARD] = "on-screen-keyboard",
