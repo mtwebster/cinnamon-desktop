@@ -110,24 +110,18 @@
     </key>
     <key name="icon-theme-backup" type="s">
       <default>'gnome'</default>
-      <summary>Icon Theme Backup</summary>
-      <description>
-        This is used to store the current icon theme when high contrast is enabled.
-      </description>
+      <summary>not used - obsolete</summary>
     </key>
     <key name="gtk-theme" type="s">
-      <default>'Adwaita'</default>
+      <default>''</default>
       <summary>Gtk+ Theme</summary>
       <description>
         Basename of the default theme used by gtk+.
       </description>
     </key>
     <key name="gtk-theme-backup" type="s">
-      <default>'Adwaita'</default>
-      <summary>Gtk+ Theme Backup</summary>
-      <description>
-        This is used to store the current theme when enabling high contrast.
-      </description>
+      <default>''</default>
+      <summary>not used - obsolete</summary>
     </key>
     <key name="gtk-key-theme" type="s">
       <default>'Default'</default>
@@ -299,6 +293,10 @@
       <description>
         The preferred color scheme for the user interface. Valid values are “default”, “prefer-dark”, “prefer-light”.
       </description>
+    </key>
+    <key name="high-contrast" type="b">
+      <default>false</default>
+      <summary>Use a high contrast icon and application theme.</summary>
     </key>
   </schema>
 </schemalist>
