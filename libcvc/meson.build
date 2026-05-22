@@ -82,7 +82,8 @@ if use_alsa
   executable('test-audio-device-selection',
     sources: 'test-audio-device-selection.c',
     link_with: libcvc,
-    dependencies: cvc_deps
+    dependencies: cvc_deps,
+    install: false,
   )
 endif
 
