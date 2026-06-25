@@ -18,6 +18,17 @@
         local (file://) URIs.
       </description>
     </key>
+    <key name="picture-uri-list" type="as">
+      <default>[]</default>
+      <summary>Per-monitor Picture URIs</summary>
+      <description>
+        List of URIs to use for per-monitor background images. Only consulted
+        when picture-uri is empty. Entries are assigned to monitors in order; if
+        there are fewer entries than monitors, the last entry is reused for the
+        remaining monitors, and any entries beyond the monitor count are ignored.
+        As with picture-uri, only local (file://) URIs are supported.
+      </description>
+    </key>
     <key name="picture-opacity" type="i">
       <range min="0" max="100"/>
       <default>100</default>
@@ -78,6 +89,14 @@
       <summary>Whether or not to play the images in random order</summary>
       <description>
         This key defines whether images are shown in order or chosen randomly.
+      </description>
+    </key>
+    <key name="per-monitor" type="b">
+      <default>false</default>
+      <summary>Whether the slideshow uses a different wallpaper per monitor</summary>
+      <description>
+        When enabled, the slideshow assigns a different image to each monitor by
+        populating picture-uri-list instead of the single picture-uri.
       </description>
     </key>
     <key name="slideshow-paused" type="b">
