@@ -1,0 +1,4 @@
+usr/include/cinnamon-desktop/cinnamon-bg
+usr/lib/*/libcinnamon-bg.so
+usr/lib/*/pkgconfig/cinnamon-bg.pc
+usr/share/gir-1.0/CinnamonBg-1.0.gir

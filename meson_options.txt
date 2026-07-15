@@ -1,5 +1,9 @@
 option('deprecation_warnings', type: 'boolean', value: false,
        description: 'Show compiler warnings about deprecated features')
+option('tests', type: 'boolean', value: true,
+       description: 'Build the libcinnamon-bg unit tests (run on demand with meson test after installing)')
+option('docs', type: 'boolean', value: true,
+       description: 'Build the API references (requires gtk-doc)')
 option('alsa', type: 'boolean', value: false,
        description: 'ALSA support')
 option('systemd',

@@ -5,6 +5,8 @@
       <default>'zoom'</default>
       <summary>Picture Options</summary>
       <description>
+        DEPRECATED, no longer used (superseded by picture-uri-list). Kept to
+        avoid missing-key errors.
         Determines how the image set by wallpaper_filename is rendered.
         Possible values are "none", "wallpaper", "centered", "scaled",
         "stretched", "zoom", "spanned".
@@ -14,8 +16,37 @@
       <default>'file://@datadir@/themes/Adwaita/backgrounds/adwaita-timed.xml'</default>
       <summary>Picture URI</summary>
       <description>
-        URI to use for the background image. Not that the backend only supports
+        URI to use for the background image. Note that the backend only supports
         local (file://) URIs.
+        The classic single-background key: read as the fallback whenever
+        picture-uri-list is empty, and still honoured as the external "set as
+        wallpaper" entry point in any mode.
+      </description>
+    </key>
+    <key name="background-mode" enum="org.cinnamon.desktop.CDesktopBackgroundMode">
+      <default>'mirror'</default>
+      <summary>Background mode</summary>
+      <description>
+        How the per-monitor entries in picture-uri-list are edited and rendered:
+        'independent' (each monitor its own background), 'mirror' (the same
+        background on every monitor) or 'spanned' (one image stretched across
+        the whole desktop).
+      </description>
+    </key>
+    <key name="picture-uri-list" type="aa{sv}">
+      <default>[]</default>
+      <summary>Per-monitor background configuration</summary>
+      <description>
+        The stored background configuration for every mode: 'independent' uses
+        one entry per monitor, 'mirror' and 'spanned' use the first entry as the
+        single background. Each entry is a dictionary describing one monitor,
+        matched by connector with index (the window manager's logical-monitor
+        index) as a cross-session fallback. Keys: connector, index (identity);
+        picture-uri, picture-options (image); color-shading-type, primary-color,
+        secondary-color (colour / backdrop); slideshow-source ("type://path",
+        the folder — remembered for a picture entry even while slideshow is
+        FALSE); slideshow (b — TRUE means the slideshow daemon rotates this
+        monitor through slideshow-source; absent/FALSE means static).
       </description>
     </key>
     <key name="picture-opacity" type="i">
@@ -23,13 +54,16 @@
       <default>100</default>
       <summary>Picture Opacity</summary>
       <description>
-        Opacity with which to draw the background picture.
+        Deprecated — no longer used (the renderer no longer applies opacity).
+        Kept to avoid missing-key errors in older readers.
       </description>
     </key>
     <key name="primary-color" type="s">
       <default>'#000000'</default>
       <summary>Primary Color</summary>
       <description>
+        DEPRECATED, no longer used (superseded by picture-uri-list). Kept to
+        avoid missing-key errors.
         Left or Top color when drawing gradients, or the solid color.
       </description>
     </key>
@@ -37,6 +71,8 @@
       <default>'#000000'</default>
       <summary>Secondary Color</summary>
       <description>
+        DEPRECATED, no longer used (superseded by picture-uri-list). Kept to
+        avoid missing-key errors.
         Right or Bottom color when drawing gradients, not used for solid color.
       </description>
     </key>
@@ -44,6 +80,8 @@
       <default>'solid'</default>
       <summary>Color Shading Type</summary>
       <description>
+        DEPRECATED, no longer used (superseded by picture-uri-list). Kept to
+        avoid missing-key errors.
         How to shade the background color. Possible values are "horizontal",
         "vertical", and "solid".
       </description>
@@ -55,6 +93,8 @@
       <default>false</default>
       <summary>Whether or not to use a slideshow for the desktop background</summary>
       <description>
+        DEPRECATED, no longer used (folded into the picture-uri-list entry's
+        'slideshow' boolean). Kept to avoid missing-key errors.
         This key defines the whether the desktop background shows one single wallpaper,
         or a slideshow of images.
       </description>
@@ -63,6 +103,8 @@
       <default>""</default>
       <summary>Source to use for the background slideshow</summary>
       <description>
+        DEPRECATED, no longer used (folded into the picture-uri-list entry's
+        'slideshow-source'). Kept to avoid missing-key errors.
         This key defines the source for the slideshow to get images from.
       </description>
     </key>
@@ -71,6 +113,7 @@
       <summary>Delay for the slideshow</summary>
       <description>
         This key defines the delay for the slideshow.
+        In independent mode the change is staggered across monitors (delay/N apart).
       </description>
     </key>
     <key name="random-order" type="b">
@@ -78,6 +121,7 @@
       <summary>Whether or not to play the images in random order</summary>
       <description>
         This key defines whether images are shown in order or chosen randomly.
+        In independent mode, monitors sharing a folder never show the same image.
       </description>
     </key>
     <key name="slideshow-paused" type="b">

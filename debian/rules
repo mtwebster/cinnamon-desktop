@@ -22,5 +22,6 @@ override_dh_auto_configure:
 		$(BWRAP_OPT)
 
 override_dh_strip:
-	dh_strip -Xdesktop -Xcinnamon --dbg-package=libcvc-dbg
-	dh_strip -Xcvc --dbg-package=libcinnamon-desktop-dbg
+	dh_strip -Xdesktop -Xcinnamon -Xbg --dbg-package=libcvc-dbg
+	dh_strip -Xcvc -Xbg --dbg-package=libcinnamon-desktop-dbg
+	dh_strip -Xcvc -Xdesktop --dbg-package=libcinnamon-bg-dbg
