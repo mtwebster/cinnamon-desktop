@@ -29,6 +29,11 @@
 #error    GnomeBG is unstable API. You must define GNOME_DESKTOP_USE_UNSTABLE_API before including gnome-bg.h
 #endif
 
+/* GnomeBG is deprecated since 6.8. The desktop background is modelled by
+ * libcinnamon-bg (CinnamonBgList and friends) and drawn by csd-background;
+ * this code is kept only for existing external users and receives no new
+ * features. */
+
 #include <gdk/gdk.h>
 #include <gtk/gtk.h>
 #include <gio/gio.h>
