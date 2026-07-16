@@ -236,18 +236,18 @@ info_new (const char *connector, const char *model, const char *display_name,
  * @short_description: The current monitor layout
  * @see_also: #CinnamonBgMonitorInfo, #CinnamonBgList
  *
- * #CinnamonBgMonitors reports the monitors that are currently connected, as a
- * #GListModel of #CinnamonBgMonitorInfo. It exists so that a component can
+ * #CinnamonBgMonitors is a #GListModel of #CinnamonBgMonitorInfo — the
+ * monitors that are currently connected. It exists so that a component can
  * supply cinnamon_bg_list_resolve() with the connectors and indices it needs
  * without depending on a toolkit: the information comes from the window
  * manager's `DisplayConfig` D-Bus interface rather than from GDK.
  *
  * Loading is asynchronous. A newly constructed object is empty and fills in
  * once the window manager answers, so connect to #CinnamonBgMonitors::changed
- * and build your layout from there rather than reading
- * cinnamon_bg_monitors_get_monitors() immediately. The same signal fires for
- * hotplugs, and when the window manager appears on the bus — which matters at
- * login, when a background component can easily start first.
+ * and build your layout from there rather than reading the model immediately.
+ * The same signal fires for hotplugs, and when the window manager appears on
+ * the bus — which matters at login, when a background component can easily
+ * start first.
  */
 
 struct _CinnamonBgMonitors {
@@ -263,7 +263,38 @@ typedef struct {
     int index;
 } MonitorPos;
 
-G_DEFINE_FINAL_TYPE (CinnamonBgMonitors, cinnamon_bg_monitors, G_TYPE_OBJECT)
+static GType
+cinnamon_bg_monitors_model_get_item_type (GListModel *model)
+{
+    return CINNAMON_TYPE_BG_MONITOR_INFO;
+}
+
+static guint
+cinnamon_bg_monitors_model_get_n_items (GListModel *model)
+{
+    CinnamonBgMonitors *self = CINNAMON_BG_MONITORS (model);
+
+    return g_list_model_get_n_items (G_LIST_MODEL (self->monitors));
+}
+
+static gpointer
+cinnamon_bg_monitors_model_get_item (GListModel *model, guint position)
+{
+    CinnamonBgMonitors *self = CINNAMON_BG_MONITORS (model);
+
+    return g_list_model_get_item (G_LIST_MODEL (self->monitors), position);
+}
+
+static void
+cinnamon_bg_monitors_model_init (GListModelInterface *iface)
+{
+    iface->get_item_type = cinnamon_bg_monitors_model_get_item_type;
+    iface->get_n_items = cinnamon_bg_monitors_model_get_n_items;
+    iface->get_item = cinnamon_bg_monitors_model_get_item;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (CinnamonBgMonitors, cinnamon_bg_monitors, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (G_TYPE_LIST_MODEL, cinnamon_bg_monitors_model_init))
 
 enum {
     SIG_CHANGED,
@@ -283,8 +314,6 @@ on_get_current_state (GObject *source, GAsyncResult *res, gpointer user_data)
             g_warning ("DisplayConfig GetCurrentState failed: %s", e->message);
         return;
     }
-
-    g_list_store_remove_all (self->monitors);
 
     g_autoptr(GVariant) monitors = g_variant_get_child_value (ret, 1);
     g_autoptr(GVariant) logical = g_variant_get_child_value (ret, 2);
@@ -321,7 +350,9 @@ on_get_current_state (GObject *source, GAsyncResult *res, gpointer user_data)
         lindex++;
     }
 
-    /* Pass 2: monitors -> identity. */
+    /* Pass 2: monitors -> identity. Collected and applied in one splice so the
+       rebuild is a single items-changed — no half-built model states. */
+    g_autoptr(GPtrArray) infos = g_ptr_array_new_with_free_func (g_object_unref);
     GVariantIter mi;
     GVariant *spec, *modes, *mprops;
 
@@ -330,21 +361,22 @@ on_get_current_state (GObject *source, GAsyncResult *res, gpointer user_data)
         const char *conn, *vendor, *product, *serial;
         const char *display_name = NULL;
         MonitorPos *mp;
-        CinnamonBgMonitorInfo *info;
 
         g_variant_get (spec, "(&s&s&s&s)", &conn, &vendor, &product, &serial);
         g_variant_lookup (mprops, "display-name", "&s", &display_name);
 
         mp = g_hash_table_lookup (pos, conn);
-        info = info_new (conn, product, display_name,
-                         mp ? mp->x : 0, mp ? mp->index : -1);
-        g_list_store_append (self->monitors, info);
-        g_object_unref (info);
+        g_ptr_array_add (infos, info_new (conn, product, display_name,
+                                          mp ? mp->x : 0, mp ? mp->index : -1));
 
         g_variant_unref (spec);
         g_variant_unref (modes);
         g_variant_unref (mprops);
     }
+
+    g_list_store_splice (self->monitors, 0,
+                         g_list_model_get_n_items (G_LIST_MODEL (self->monitors)),
+                         infos->pdata, infos->len);
 
     g_signal_emit (self, sigs[SIG_CHANGED], 0);
 }
@@ -396,17 +428,30 @@ on_name_owner_changed (GObject *proxy, GParamSpec *pspec, gpointer user_data)
         reload (self);
 }
 
-/**
- * cinnamon_bg_monitors_get_monitors:
- * @self: a #CinnamonBgMonitors
- *
- * Returns: (transfer none): the monitors as a #GListModel of
- *   #CinnamonBgMonitorInfo, owned by @self.
- */
-GListModel *
-cinnamon_bg_monitors_get_monitors (CinnamonBgMonitors *self)
+/* In constructed rather than cinnamon_bg_monitors_new() so a Monitors built
+   with g_object_new — the path bindings can take — is fully set up too. */
+static void
+cinnamon_bg_monitors_constructed (GObject *o)
 {
-    return G_LIST_MODEL (self->monitors);
+    CinnamonBgMonitors *self = CINNAMON_BG_MONITORS (o);
+    g_autoptr(GError) e = NULL;
+
+    G_OBJECT_CLASS (cinnamon_bg_monitors_parent_class)->constructed (o);
+
+    self->proxy = g_dbus_proxy_new_for_bus_sync (G_BUS_TYPE_SESSION,
+                                                 G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES |
+                                                 G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START, NULL,
+                                                 "org.cinnamon.Muffin.DisplayConfig",
+                                                 "/org/cinnamon/Muffin/DisplayConfig",
+                                                 "org.cinnamon.Muffin.DisplayConfig", NULL, &e);
+    if (self->proxy) {
+        g_signal_connect (self->proxy, "g-signal", G_CALLBACK (on_g_signal), self);
+        g_signal_connect (self->proxy, "notify::g-name-owner",
+                          G_CALLBACK (on_name_owner_changed), self);
+        reload (self);
+    } else {
+        g_warning ("Could not reach Muffin.DisplayConfig: %s", e->message);
+    }
 }
 
 static void
@@ -425,6 +470,7 @@ cinnamon_bg_monitors_finalize (GObject *o)
 static void
 cinnamon_bg_monitors_class_init (CinnamonBgMonitorsClass *klass)
 {
+    G_OBJECT_CLASS (klass)->constructed = cinnamon_bg_monitors_constructed;
     G_OBJECT_CLASS (klass)->finalize = cinnamon_bg_monitors_finalize;
 
     /**
@@ -435,9 +481,8 @@ cinnamon_bg_monitors_class_init (CinnamonBgMonitorsClass *klass)
      *
      * This fires for the initial asynchronous load, for hotplugs, and when the
      * window manager appears on the bus. Because construction is asynchronous,
-     * this is the only reliable point at which to read
-     * cinnamon_bg_monitors_get_monitors() — a newly constructed object is
-     * still empty.
+     * this is the only reliable point at which to read the model — a newly
+     * constructed object is still empty.
      *
      * The list is rebuilt, so #CinnamonBgMonitorInfo objects from a previous
      * emission are stale.
@@ -448,9 +493,19 @@ cinnamon_bg_monitors_class_init (CinnamonBgMonitorsClass *klass)
 }
 
 static void
+on_store_items_changed (GListModel *store, guint position, guint removed,
+                        guint added, CinnamonBgMonitors *self)
+{
+    g_list_model_items_changed (G_LIST_MODEL (self), position, removed, added);
+}
+
+static void
 cinnamon_bg_monitors_init (CinnamonBgMonitors *self)
 {
     self->monitors = g_list_store_new (CINNAMON_TYPE_BG_MONITOR_INFO);
+
+    g_signal_connect (self->monitors, "items-changed",
+                      G_CALLBACK (on_store_items_changed), self);
 }
 
 /**
@@ -459,31 +514,12 @@ cinnamon_bg_monitors_init (CinnamonBgMonitors *self)
  * Creates a monitor list and starts loading it from the window manager.
  *
  * Loading is asynchronous, so the returned object is empty. Connect to
- * #CinnamonBgMonitors::changed and read cinnamon_bg_monitors_get_monitors()
- * from there.
+ * #CinnamonBgMonitors::changed and read the model from there.
  *
  * Returns: (transfer full): a new #CinnamonBgMonitors
  */
 CinnamonBgMonitors *
 cinnamon_bg_monitors_new (void)
 {
-    CinnamonBgMonitors *self = g_object_new (CINNAMON_TYPE_BG_MONITORS, NULL);
-    g_autoptr(GError) e = NULL;
-
-    self->proxy = g_dbus_proxy_new_for_bus_sync (G_BUS_TYPE_SESSION,
-                                                 G_DBUS_PROXY_FLAGS_DO_NOT_LOAD_PROPERTIES |
-                                                 G_DBUS_PROXY_FLAGS_DO_NOT_AUTO_START, NULL,
-                                                 "org.cinnamon.Muffin.DisplayConfig",
-                                                 "/org/cinnamon/Muffin/DisplayConfig",
-                                                 "org.cinnamon.Muffin.DisplayConfig", NULL, &e);
-    if (self->proxy) {
-        g_signal_connect (self->proxy, "g-signal", G_CALLBACK (on_g_signal), self);
-        g_signal_connect (self->proxy, "notify::g-name-owner",
-                          G_CALLBACK (on_name_owner_changed), self);
-        reload (self);
-    } else {
-        g_warning ("Could not reach Muffin.DisplayConfig: %s", e->message);
-    }
-
-    return self;
+    return g_object_new (CINNAMON_TYPE_BG_MONITORS, NULL);
 }

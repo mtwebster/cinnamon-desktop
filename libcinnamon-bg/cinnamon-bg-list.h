@@ -10,18 +10,16 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE (CinnamonBgList, cinnamon_bg_list, CINNAMON, BG_LIST, GObject)
 
 CinnamonBgList *cinnamon_bg_list_new        (void);
-void            cinnamon_bg_list_load       (CinnamonBgList *self);
-void            cinnamon_bg_list_save       (CinnamonBgList *self);
 void            cinnamon_bg_list_set_single_uri (CinnamonBgList *self, const char *uri);
 void            cinnamon_bg_list_set_single_item (CinnamonBgList *self, CinnamonBgItem *item);
 void            cinnamon_bg_list_save_pictures (CinnamonBgList *self);
-GListModel     *cinnamon_bg_list_get_items  (CinnamonBgList *self);
+void            cinnamon_bg_list_add_item   (CinnamonBgList *self, CinnamonBgItem *item);
+CinnamonBgItem *cinnamon_bg_list_get_item_for_connector (CinnamonBgList *self, const char *connector);
 CinnamonBgItem *cinnamon_bg_list_get_single (CinnamonBgList *self);
 
-/* Returns a GListModel of n CinnamonBgItem, one per connector. Mirror/spanned ->
-   the single item for all; independent -> identity match, unconfigured monitors
-   inherit the nearest resolved neighbour (left preferred, right fallback),
-   nothing-configured -> the single item. */
+/* What each monitor should show: a GListModel of n CinnamonBgItem, one per
+   connector. See the docs for the match chain; treat the result as read-only
+   (entries alias the stored items). */
 GListModel     *cinnamon_bg_list_resolve    (CinnamonBgList     *self,
                                              const char * const *connectors,
                                              const int          *indices,

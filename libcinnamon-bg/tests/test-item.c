@@ -1,4 +1,4 @@
-#include "cinnamon-bg-item-private.h"
+#include "cinnamon-bg-private.h"
 #include <glib.h>
 
 static void

@@ -1,4 +1,4 @@
-#include "cinnamon-bg-item-private.h"
+#include "cinnamon-bg-private.h"
 #include "cinnamon-bg-enum-types.h"
 
 /**
@@ -29,7 +29,7 @@
  *
  * Items are normally obtained from a #CinnamonBgList rather than constructed
  * directly: cinnamon_bg_list_resolve() hands out the item each connected
- * monitor should use, and cinnamon_bg_list_get_items() exposes the stored
+ * monitor should use, and the list itself is a #GListModel of the stored
  * entries for editing. Mutating an item from either of those does not persist
  * on its own; the owning list must be saved.
  */
@@ -699,15 +699,9 @@ cinnamon_bg_item_get_slideshow (CinnamonBgItem *self)
     return self->slideshow;
 }
 
-/**
- * cinnamon_bg_item_get_index:
- * @self: a #CinnamonBgItem
- *
- * Gets #CinnamonBgItem:index, the cross-session fallback used when no
- * connector matches.
- *
- * Returns: the logical-monitor index, or -1 if unknown
- */
+/* Gets CinnamonBgItem:index (-1 if unknown), the cross-session fallback used
+   when no connector matches. Private: consumers only write the index (via the
+   property); the resolver is the one reader. */
 int
 cinnamon_bg_item_get_index (CinnamonBgItem *self)
 {

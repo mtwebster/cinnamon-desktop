@@ -19,6 +19,5 @@ const char         *cinnamon_bg_item_get_primary_color   (CinnamonBgItem *self);
 const char         *cinnamon_bg_item_get_secondary_color (CinnamonBgItem *self);
 const char         *cinnamon_bg_item_get_slideshow_source (CinnamonBgItem *self);
 gboolean            cinnamon_bg_item_get_slideshow      (CinnamonBgItem *self);
-int                 cinnamon_bg_item_get_index          (CinnamonBgItem *self);
 
 G_END_DECLS

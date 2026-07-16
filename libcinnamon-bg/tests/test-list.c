@@ -1,20 +1,40 @@
-#include "cinnamon-bg-list.h"
+#include "cinnamon-bg-private.h"
 #include <gio/gio.h>
 
 /* Uses the installed org.cinnamon.desktop.background schema with an in-memory
    backend (set in main before any GSettings is created). */
 
+/* Mode is read-only on the list, so tests change it the way consumers do:
+   write the background-mode key, then iterate the main context so every live
+   list reloads (which also rebuilds its items — set the mode before them). */
+static void
+set_mode (GSettings *s, const char *nick)
+{
+  g_settings_set_string (s, "background-mode", nick);
+  while (g_main_context_iteration (NULL, FALSE));
+}
+
+/* Deterministic empty starting point regardless of test order: the schema
+   default for picture-uri-list is [], and live lists reload to empty. */
+static void
+clear_pictures (GSettings *s)
+{
+  g_settings_reset (s, "picture-uri-list");
+  while (g_main_context_iteration (NULL, FALSE));
+}
+
 static void
 test_save_then_load_roundtrip (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
 
   CinnamonBgItem *it = cinnamon_bg_item_new ();
   g_object_set (it, "connector", "DP-1", "picture-uri", "file:///x.jpg",
                 "picture-options", CINNAMON_BG_PLACEMENT_ZOOM, NULL);
-  g_list_store_append (G_LIST_STORE (cinnamon_bg_list_get_items (list)), it);
-  g_object_set (list, "mode", CINNAMON_BG_MODE_INDEPENDENT, NULL);
+  cinnamon_bg_list_add_item (list, it);
   cinnamon_bg_list_save (list);
 
   CinnamonBgList *list2 = cinnamon_bg_list_new ();
@@ -24,9 +44,8 @@ test_save_then_load_roundtrip (void)
   g_object_get (list2, "mode", &m, NULL);
   g_assert_cmpint (m, ==, CINNAMON_BG_MODE_INDEPENDENT);
 
-  GListModel *items = cinnamon_bg_list_get_items (list2);
-  g_assert_cmpuint (g_list_model_get_n_items (items), ==, 1);
-  g_autoptr(CinnamonBgItem) got = g_list_model_get_item (items, 0);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list2)), ==, 1);
+  g_autoptr(CinnamonBgItem) got = g_list_model_get_item (G_LIST_MODEL (list2), 0);
   g_assert_cmpstr (cinnamon_bg_item_get_connector (got), ==, "DP-1");
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (got), ==, "file:///x.jpg");
 
@@ -39,15 +58,14 @@ static void
 test_resolve_inherit (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *st = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (st);                 /* deterministic regardless of test order */
-  g_object_set (list, "mode", CINNAMON_BG_MODE_INDEPENDENT, NULL);
 
   CinnamonBgItem *a = cinnamon_bg_item_new (); g_object_set (a, "connector", "DP-1", NULL);
   CinnamonBgItem *b = cinnamon_bg_item_new (); g_object_set (b, "connector", "DP-3", NULL);
-  g_list_store_append (st, a);
-  g_list_store_append (st, b);
+  cinnamon_bg_list_add_item (list, a);
+  cinnamon_bg_list_add_item (list, b);
 
   const char *mons[] = { "DP-1", "DP-2", "DP-3" };
   GListModel *r = cinnamon_bg_list_resolve (list, mons, NULL, 3);
@@ -68,8 +86,8 @@ static void
 test_resolve_single_mode (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "mirror");
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  g_object_set (list, "mode", CINNAMON_BG_MODE_MIRROR, NULL);
 
   const char *mons[] = { "DP-1", "DP-2" };
   GListModel *r = cinnamon_bg_list_resolve (list, mons, NULL, 2);
@@ -86,14 +104,13 @@ static void
 test_resolve_inherits_slideshow_source (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *st = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (st);
-  g_object_set (list, "mode", CINNAMON_BG_MODE_INDEPENDENT, NULL);
 
   CinnamonBgItem *a = cinnamon_bg_item_new ();
   g_object_set (a, "connector", "DP-1", "slideshow-source", "directory:///a", NULL);
-  g_list_store_append (st, a);
+  cinnamon_bg_list_add_item (list, a);
 
   const char *mons[] = { "DP-1", "DP-2" };
   GListModel *r = cinnamon_bg_list_resolve (list, mons, NULL, 2);
@@ -109,13 +126,12 @@ static void
 test_single_from_list_head (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *st = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (st);
 
   CinnamonBgItem *a = cinnamon_bg_item_new ();
   g_object_set (a, "connector", "DP-1", "picture-uri", "file:///head.jpg", NULL);
-  g_list_store_append (st, a);
+  cinnamon_bg_list_add_item (list, a);
   cinnamon_bg_list_save (list);   /* persist so load() reads it back from gsettings */
 
   cinnamon_bg_list_load (list);   /* rebuilds single from list[0] */
@@ -138,9 +154,8 @@ test_set_single_uri (void)
   g_object_get (list, "mode", &m, NULL);
   g_assert_cmpint (m, ==, CINNAMON_BG_MODE_MIRROR);
 
-  GListModel *items = cinnamon_bg_list_get_items (list);
-  g_assert_cmpuint (g_list_model_get_n_items (items), ==, 1);
-  g_autoptr(CinnamonBgItem) it = g_list_model_get_item (items, 0);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list)), ==, 1);
+  g_autoptr(CinnamonBgItem) it = g_list_model_get_item (G_LIST_MODEL (list), 0);
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (it), ==, "file:///wall.jpg");
   g_assert_cmpint (cinnamon_bg_item_get_picture_options (it), ==, CINNAMON_BG_PLACEMENT_ZOOM);
 
@@ -151,18 +166,17 @@ static void
 test_set_single_item (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *st = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (st);
-  g_object_set (list, "mode", CINNAMON_BG_MODE_INDEPENDENT, NULL);
 
   /* Start from a two-monitor independent layout. */
   CinnamonBgItem *a = cinnamon_bg_item_new ();
   g_object_set (a, "connector", "DP-1", "picture-uri", "file:///a.jpg", NULL);
   CinnamonBgItem *b = cinnamon_bg_item_new ();
   g_object_set (b, "connector", "DP-2", "picture-uri", "file:///b.jpg", NULL);
-  g_list_store_append (st, a);
-  g_list_store_append (st, b);
+  cinnamon_bg_list_add_item (list, a);
+  cinnamon_bg_list_add_item (list, b);
   cinnamon_bg_list_save (list);
 
   /* Replace it all with one centered picture. */
@@ -178,9 +192,8 @@ test_set_single_item (void)
   g_assert_cmpstr (mode, ==, "mirror");
 
   CinnamonBgList *reload = cinnamon_bg_list_new ();
-  GListModel *items = cinnamon_bg_list_get_items (reload);
-  g_assert_cmpuint (g_list_model_get_n_items (items), ==, 1);
-  g_autoptr(CinnamonBgItem) got = g_list_model_get_item (items, 0);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (reload)), ==, 1);
+  g_autoptr(CinnamonBgItem) got = g_list_model_get_item (G_LIST_MODEL (reload), 0);
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (got), ==, "file:///wall.jpg");
   g_assert_cmpint (cinnamon_bg_item_get_picture_options (got), ==, CINNAMON_BG_PLACEMENT_CENTERED);
 
@@ -191,17 +204,41 @@ test_set_single_item (void)
 }
 
 static void
+test_set_single_item_borrowed (void)
+{
+  g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  clear_pictures (s);
+  CinnamonBgList *list = cinnamon_bg_list_new ();
+
+  CinnamonBgItem *a = cinnamon_bg_item_new ();
+  g_object_set (a, "connector", "DP-1", "picture-uri", "file:///a.jpg", NULL);
+  cinnamon_bg_list_add_item (list, a);
+  g_object_unref (a);   /* the store now holds the only reference */
+
+  /* "Keep just this one": pass the borrowed entry straight back in;
+     set_single_item must keep it alive across its own remove_all. */
+  CinnamonBgItem *borrowed = cinnamon_bg_list_get_item_for_connector (list, "DP-1");
+  cinnamon_bg_list_set_single_item (list, borrowed);
+
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list)), ==, 1);
+  g_autoptr(CinnamonBgItem) got = g_list_model_get_item (G_LIST_MODEL (list), 0);
+  g_assert_true (got == borrowed);
+  g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (got), ==, "file:///a.jpg");
+
+  g_object_unref (list);
+}
+
+static void
 test_resolve_by_index (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *st = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (st);
-  g_object_set (list, "mode", CINNAMON_BG_MODE_INDEPENDENT, NULL);
 
   CinnamonBgItem *a = cinnamon_bg_item_new ();
   g_object_set (a, "connector", "DP-1", "index", 0, "picture-uri", "file:///a.jpg", NULL);
-  g_list_store_append (st, a);
+  cinnamon_bg_list_add_item (list, a);
 
   /* A different session renamed the connector, but the logical index is stable,
      so we still resolve to the stored entry via the index fallback. */
@@ -221,17 +258,16 @@ static void
 test_update_one_entry (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *st = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (st);
-  g_object_set (list, "mode", CINNAMON_BG_MODE_INDEPENDENT, NULL);
 
   CinnamonBgItem *a = cinnamon_bg_item_new ();
   g_object_set (a, "connector", "DP-1", "picture-uri", "file:///a.jpg", NULL);
   CinnamonBgItem *b = cinnamon_bg_item_new ();
   g_object_set (b, "connector", "DP-2", "picture-uri", "file:///b.jpg", NULL);
-  g_list_store_append (st, a);
-  g_list_store_append (st, b);
+  cinnamon_bg_list_add_item (list, a);
+  cinnamon_bg_list_add_item (list, b);
   cinnamon_bg_list_save (list);
 
   /* The slideshow's per-tick write: mutate one entry, save_pictures. */
@@ -242,10 +278,9 @@ test_update_one_entry (void)
   g_autofree char *mode = g_settings_get_string (s, "background-mode");
   g_assert_cmpstr (mode, ==, "independent");
   CinnamonBgList *reloaded = cinnamon_bg_list_new ();
-  GListModel *items = cinnamon_bg_list_get_items (reloaded);
-  g_assert_cmpuint (g_list_model_get_n_items (items), ==, 2);
-  g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (items, 0);
-  g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (items, 1);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (reloaded)), ==, 2);
+  g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (G_LIST_MODEL (reloaded), 0);
+  g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (G_LIST_MODEL (reloaded), 1);
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (r0), ==, "file:///a.jpg");
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (r1), ==, "file:///b2.jpg");
 
@@ -285,52 +320,107 @@ static void
 test_single_is_list_head_identity (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  clear_pictures (s);
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *st = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (st);
 
   CinnamonBgItem *a = cinnamon_bg_item_new ();
   g_object_set (a, "connector", "DP-1", "picture-uri", "file:///a.jpg", NULL);
-  g_list_store_append (st, a);
+  cinnamon_bg_list_add_item (list, a);
 
-  g_autoptr(CinnamonBgItem) head = g_list_model_get_item (cinnamon_bg_list_get_items (list), 0);
+  g_autoptr(CinnamonBgItem) head = g_list_model_get_item (G_LIST_MODEL (list), 0);
   g_assert_true (cinnamon_bg_list_get_single (list) == head);   /* same instance */
 
   g_object_unref (a);
   g_object_unref (list);
 }
 
+static guint mode_key_writes;
+static void on_mode_key_written (GSettings *s, const char *key, gpointer d) { mode_key_writes++; }
+
 static void
 test_save_pictures_omits_mode (void)
 {
   g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
-  g_settings_set_string (s, "background-mode", "independent");
-  while (g_main_context_iteration (NULL, FALSE));
+  set_mode (s, "independent");
+  clear_pictures (s);
 
   CinnamonBgList *list = cinnamon_bg_list_new ();
-  GListStore *items = G_LIST_STORE (cinnamon_bg_list_get_items (list));
-  g_list_store_remove_all (items);
   CinnamonBgItem *a = cinnamon_bg_item_new ();
   g_object_set (a, "connector", "DP-1", "picture-uri", "file:///a.jpg", NULL);
-  g_list_store_append (items, a);
+  cinnamon_bg_list_add_item (list, a);
 
-  /* Flip the in-memory mode enum; save_pictures must NOT persist it. */
-  g_object_set (list, "mode", CINNAMON_BG_MODE_MIRROR, NULL);
+  /* A write emits changed on other GSettings objects even for an unchanged
+     value, so a zero count proves save_pictures never touches the key. */
+  gulong id = g_signal_connect (s, "changed::background-mode",
+                                G_CALLBACK (on_mode_key_written), NULL);
+  mode_key_writes = 0;
   cinnamon_bg_list_save_pictures (list);
+  while (g_main_context_iteration (NULL, FALSE));
+  g_assert_cmpuint (mode_key_writes, ==, 0);
+  g_signal_handler_disconnect (s, id);
 
   g_autofree char *mode = g_settings_get_string (s, "background-mode");
-  g_assert_cmpstr (mode, ==, "independent");   /* unchanged by save_pictures */
+  g_assert_cmpstr (mode, ==, "independent");   /* untouched by save_pictures */
 
   /* picture-uri-list WAS written: a fresh list reads the entry back. */
   CinnamonBgList *reload = cinnamon_bg_list_new ();
-  GListModel *ri = cinnamon_bg_list_get_items (reload);
-  g_assert_cmpuint (g_list_model_get_n_items (ri), ==, 1);
-  g_autoptr(CinnamonBgItem) got = g_list_model_get_item (ri, 0);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (reload)), ==, 1);
+  g_autoptr(CinnamonBgItem) got = g_list_model_get_item (G_LIST_MODEL (reload), 0);
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (got), ==, "file:///a.jpg");
 
   g_object_unref (a);
   g_object_unref (list);
   g_object_unref (reload);
+}
+
+static guint model_changes;
+static void on_model_items_changed (GListModel *m, guint p, guint r, guint a, gpointer d) { model_changes++; }
+
+static void
+test_model_and_upsert (void)
+{
+  g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  clear_pictures (s);
+  CinnamonBgList *list = cinnamon_bg_list_new ();
+
+  g_assert_true (G_IS_LIST_MODEL (list));
+  g_assert_true (g_list_model_get_item_type (G_LIST_MODEL (list)) == CINNAMON_TYPE_BG_ITEM);
+  g_signal_connect (list, "items-changed", G_CALLBACK (on_model_items_changed), NULL);
+
+  CinnamonBgItem *a = cinnamon_bg_item_new ();
+  g_object_set (a, "connector", "DP-1", "picture-uri", "file:///a.jpg", NULL);
+  CinnamonBgItem *b = cinnamon_bg_item_new ();
+  g_object_set (b, "connector", "DP-2", "picture-uri", "file:///b.jpg", NULL);
+
+  model_changes = 0;
+  cinnamon_bg_list_add_item (list, a);
+  cinnamon_bg_list_add_item (list, b);
+  g_assert_cmpuint (model_changes, ==, 2);   /* items-changed forwarded from the store */
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list)), ==, 2);
+
+  /* Same connector upserts in place: no duplicate, position preserved. */
+  CinnamonBgItem *a2 = cinnamon_bg_item_new ();
+  g_object_set (a2, "connector", "DP-1", "picture-uri", "file:///a2.jpg", NULL);
+  cinnamon_bg_list_add_item (list, a2);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list)), ==, 2);
+  g_autoptr(CinnamonBgItem) head = g_list_model_get_item (G_LIST_MODEL (list), 0);
+  g_assert_true (head == a2);
+
+  /* Re-adding a stored item is a no-op. */
+  model_changes = 0;
+  cinnamon_bg_list_add_item (list, a2);
+  g_assert_cmpuint (model_changes, ==, 0);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list)), ==, 2);
+
+  /* The lookup finds live entries by connector, and misses honestly. */
+  g_assert_true (cinnamon_bg_list_get_item_for_connector (list, "DP-1") == a2);
+  g_assert_true (cinnamon_bg_list_get_item_for_connector (list, "DP-2") == b);
+  g_assert_null (cinnamon_bg_list_get_item_for_connector (list, "DP-9"));
+
+  g_object_unref (a);
+  g_object_unref (a2);
+  g_object_unref (b);
+  g_object_unref (list);
 }
 
 int
@@ -342,12 +432,14 @@ main (int argc, char **argv)
   g_test_add_func ("/list/update-one-entry", test_update_one_entry);
   g_test_add_func ("/list/changed-narrow", test_changed_ignores_unrelated_keys);
   g_test_add_func ("/list/single-is-head", test_single_is_list_head_identity);
+  g_test_add_func ("/list/model-and-upsert", test_model_and_upsert);
   g_test_add_func ("/list/resolve-inherit", test_resolve_inherit);
   g_test_add_func ("/list/resolve-single", test_resolve_single_mode);
   g_test_add_func ("/list/resolve-slideshow-source", test_resolve_inherits_slideshow_source);
   g_test_add_func ("/list/single-from-head", test_single_from_list_head);
   g_test_add_func ("/list/set-single-uri", test_set_single_uri);
   g_test_add_func ("/list/set-single-item", test_set_single_item);
+  g_test_add_func ("/list/set-single-item-borrowed", test_set_single_item_borrowed);
   g_test_add_func ("/list/resolve-by-index", test_resolve_by_index);
   g_test_add_func ("/list/save-pictures-omits-mode", test_save_pictures_omits_mode);
   return g_test_run ();

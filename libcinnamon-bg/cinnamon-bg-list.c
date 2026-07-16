@@ -1,5 +1,5 @@
 #include "cinnamon-bg-list.h"
-#include "cinnamon-bg-item-private.h"
+#include "cinnamon-bg-private.h"
 #include "cinnamon-bg-enum-types.h"
 
 /**
@@ -10,8 +10,8 @@
  *
  * A #CinnamonBgList is the whole desktop background configuration: the
  * `picture-uri-list` and `background-mode` keys of a
- * `org.cinnamon.desktop.background` #GSettings, loaded into a list of
- * #CinnamonBgItem entries.
+ * `org.cinnamon.desktop.background` #GSettings, loaded into a #GListModel of
+ * #CinnamonBgItem entries — the list itself is the model.
  *
  * It reloads itself when either of those keys changes underneath it and emits
  * #CinnamonBgList::changed, so consumers can simply connect and repaint. Its
@@ -20,21 +20,23 @@
  *
  * ## Reading
  *
- * Do not walk cinnamon_bg_list_get_items() to decide what a monitor should
- * show. Call cinnamon_bg_list_resolve() with every connected monitor and index
- * into the result: it applies the connector/index/inherit match chain and
- * honours #CinnamonBgList:mode for you, which is what the renderer paints.
+ * Do not walk the stored entries to decide what a monitor should show. Call
+ * cinnamon_bg_list_resolve() with every connected monitor and index into the
+ * result: it applies the connector/index/inherit match chain and honours
+ * #CinnamonBgList:mode for you, which is what the renderer paints.
  *
  * ## Writing
  *
- * There are two write paths, and which one is correct depends on what you
- * own:
+ * Look an entry up with cinnamon_bg_list_get_item_for_connector() (or add one
+ * with cinnamon_bg_list_add_item()), mutate it, and persist with
+ * cinnamon_bg_list_save_pictures(), which writes `picture-uri-list` only, so
+ * no component can clobber a mode it does not own.
+ * cinnamon_bg_list_set_single_uri() and cinnamon_bg_list_set_single_item()
+ * replace the whole configuration.
  *
- * - cinnamon_bg_list_save_pictures() writes `picture-uri-list` only. This is
- *   what a component that does not own the mode (such as the slideshow daemon)
- *   should use.
- * - cinnamon_bg_list_save() writes `background-mode` as well, and so belongs to
- *   whoever owns the mode — the settings panel.
+ * The mode is never written through the list: `background-mode` is a plain
+ * GSettings key, so whoever owns it (the settings panel) writes the key
+ * directly and every list reloads.
  *
  * Entries for monitors that are not currently connected are not special: they
  * are simply skipped while resolving and picked up again when that monitor
@@ -53,7 +55,38 @@ struct _CinnamonBgList {
     gulong changed_mode_id;     /* changed::background-mode */
 };
 
-G_DEFINE_FINAL_TYPE (CinnamonBgList, cinnamon_bg_list, G_TYPE_OBJECT)
+static GType
+cinnamon_bg_list_model_get_item_type (GListModel *model)
+{
+    return CINNAMON_TYPE_BG_ITEM;
+}
+
+static guint
+cinnamon_bg_list_model_get_n_items (GListModel *model)
+{
+    CinnamonBgList *self = CINNAMON_BG_LIST (model);
+
+    return g_list_model_get_n_items (G_LIST_MODEL (self->items));
+}
+
+static gpointer
+cinnamon_bg_list_model_get_item (GListModel *model, guint position)
+{
+    CinnamonBgList *self = CINNAMON_BG_LIST (model);
+
+    return g_list_model_get_item (G_LIST_MODEL (self->items), position);
+}
+
+static void
+cinnamon_bg_list_model_init (GListModelInterface *iface)
+{
+    iface->get_item_type = cinnamon_bg_list_model_get_item_type;
+    iface->get_n_items = cinnamon_bg_list_model_get_n_items;
+    iface->get_item = cinnamon_bg_list_model_get_item;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (CinnamonBgList, cinnamon_bg_list, G_TYPE_OBJECT,
+                               G_IMPLEMENT_INTERFACE (G_TYPE_LIST_MODEL, cinnamon_bg_list_model_init))
 
 enum {
     PROP_0,
@@ -132,21 +165,14 @@ load_single (CinnamonBgList *self)
         self->mode = CINNAMON_BG_MODE_SPANNED;
 
     g_autoptr(GVariant) v = g_variant_ref_sink (g_variant_builder_end (&b));
-    g_set_object (&self->single, cinnamon_bg_item_new_from_variant (v));
+    g_autoptr(CinnamonBgItem) item = cinnamon_bg_item_new_from_variant (v);
+    g_set_object (&self->single, item);
 }
 
-/**
- * cinnamon_bg_list_load:
- * @self: a #CinnamonBgList
- *
- * Reloads the configuration from GSettings, discarding any unsaved changes.
- *
- * Called for you by cinnamon_bg_list_new() and whenever the watched keys
- * change, so you rarely need it directly. Emits #CinnamonBgList::changed.
- *
- * Existing #CinnamonBgItem objects are replaced, so any pointers into the list
- * become stale.
- */
+/* Reloads the configuration from GSettings, discarding any unsaved changes.
+   Called by constructed() and whenever a watched key changes. Existing
+   CinnamonBgItem objects are replaced, so pointers into the list become
+   stale. Emits ::changed. */
 void
 cinnamon_bg_list_load (CinnamonBgList *self)
 {
@@ -173,20 +199,10 @@ cinnamon_bg_list_load (CinnamonBgList *self)
     g_signal_emit (self, sigs[SIG_CHANGED], 0);
 }
 
-/**
- * cinnamon_bg_list_save:
- * @self: a #CinnamonBgList
- *
- * Writes both `background-mode` (from #CinnamonBgList:mode) and
- * `picture-uri-list`.
- *
- * Since it writes the mode, this belongs to whoever owns it — in practice the
- * settings panel. A component that only changes pictures should use
- * cinnamon_bg_list_save_pictures() instead, so it cannot write a mode it
- * never meant to change.
- *
- * Does not emit #CinnamonBgList::changed for its own writes.
- */
+/* Writes both background-mode (from the cached mode) and picture-uri-list.
+   set_single_item() is the only caller — everything else goes through
+   cinnamon_bg_list_save_pictures() so it cannot write a mode it never meant
+   to change. Does not emit ::changed for its own writes. */
 void
 cinnamon_bg_list_save (CinnamonBgList *self)
 {
@@ -227,7 +243,7 @@ cinnamon_bg_list_save (CinnamonBgList *self)
  * resets #CinnamonBgList:mode to %CINNAMON_BG_MODE_MIRROR, so it is a blunt
  * instrument. Use cinnamon_bg_list_set_single_item() to control more than the
  * URI; to change one monitor's picture without disturbing the rest, mutate
- * that entry in cinnamon_bg_list_get_items() and call
+ * the entry from cinnamon_bg_list_get_item_for_connector() and call
  * cinnamon_bg_list_save_pictures().
  */
 void
@@ -263,8 +279,12 @@ cinnamon_bg_list_set_single_uri (CinnamonBgList *self, const char *uri)
 void
 cinnamon_bg_list_set_single_item (CinnamonBgList *self, CinnamonBgItem *item)
 {
+    /* Hold @item across remove_all: the caller's pointer may be a borrowed
+       list entry whose only reference is the store's. */
+    g_object_ref (item);
     g_list_store_remove_all (self->items);
     g_list_store_append (self->items, item);
+    g_object_unref (item);
     self->mode = CINNAMON_BG_MODE_MIRROR;
 
     cinnamon_bg_list_save (self);
@@ -276,10 +296,11 @@ cinnamon_bg_list_set_single_item (CinnamonBgList *self, CinnamonBgItem *item)
  *
  * Writes `picture-uri-list` only, leaving `background-mode` untouched.
  *
- * This is the write path for everything that is not the settings panel. Unlike
- * cinnamon_bg_list_save() it cannot clobber the mode, so it is safe to call
- * from a component that does not own it — notably the slideshow daemon, which
- * would otherwise downgrade a spanned desktop to mirrored on every rotation.
+ * This is the write path for picture changes: it cannot clobber the mode, so
+ * it is safe to call from a component that does not own it — notably the
+ * slideshow daemon, which would otherwise downgrade a spanned desktop to
+ * mirrored on every rotation. Mode changes are made by writing the
+ * `background-mode` GSettings key directly.
  *
  * The whole list is serialised, so entries for monitors that are not currently
  * connected are preserved. Does not emit #CinnamonBgList::changed for its own
@@ -309,16 +330,62 @@ cinnamon_bg_list_save_pictures (CinnamonBgList *self)
 }
 
 /**
- * cinnamon_bg_list_get_items:
+ * cinnamon_bg_list_add_item:
  * @self: a #CinnamonBgList
+ * @item: (transfer none): the entry to add
  *
- * Returns: (transfer none): the per-monitor entries as a #GListModel of
- *   #CinnamonBgItem, owned by @self.
+ * Adds @item, replacing any existing entry with the same connector in place,
+ * so one connector never has two entries. The representative entry of a
+ * mirrored or spanned configuration has an empty connector and upserts the
+ * same way. Adding an item that is already stored does nothing.
+ *
+ * In-memory only: call cinnamon_bg_list_save_pictures() to persist.
  */
-GListModel *
-cinnamon_bg_list_get_items (CinnamonBgList *self)
+void
+cinnamon_bg_list_add_item (CinnamonBgList *self, CinnamonBgItem *item)
 {
-    return G_LIST_MODEL (self->items);
+    guint n = g_list_model_get_n_items (G_LIST_MODEL (self->items));
+
+    for (guint i = 0; i < n; i++) {
+        g_autoptr(CinnamonBgItem) it = g_list_model_get_item (G_LIST_MODEL (self->items), i);
+
+        if (it == item)
+            return;
+
+        if (g_strcmp0 (cinnamon_bg_item_get_connector (it),
+                       cinnamon_bg_item_get_connector (item)) == 0) {
+            gpointer replacement = item;
+
+            g_list_store_splice (self->items, i, 1, &replacement, 1);
+            return;
+        }
+    }
+
+    g_list_store_append (self->items, item);
+}
+
+/**
+ * cinnamon_bg_list_get_item_for_connector:
+ * @self: a #CinnamonBgList
+ * @connector: the monitor connector to look up
+ *
+ * Finds the stored entry configured for @connector, if any. This is a lookup
+ * into the stored configuration, not a match — for "what should this monitor
+ * show" use cinnamon_bg_list_resolve(), which also applies the index fallback
+ * and neighbour inheritance.
+ *
+ * Returns: (transfer none) (nullable): the entry for @connector, owned by
+ *   @self, or %NULL if none is stored
+ */
+CinnamonBgItem *
+cinnamon_bg_list_get_item_for_connector (CinnamonBgList *self, const char *connector)
+{
+    CinnamonBgItem *item = find_item (G_LIST_MODEL (self->items), connector);
+
+    if (item)
+        g_object_unref (item);   /* the store's ref keeps it alive */
+
+    return item;
 }
 
 /**
@@ -396,9 +463,21 @@ fill_with_single (CinnamonBgList *self, GListStore *out, guint n)
  * @indices: (array length=n) (nullable): matching logical-monitor indices, or %NULL
  * @n: number of connectors
  *
- * Matches each monitor to a stored entry by connector, falling back to the
- * logical-monitor index (when @indices is given) so a per-monitor layout
- * survives connector-name changes across X11/Wayland sessions.
+ * Decides what each monitor should show. In mirror and spanned modes every
+ * monitor gets the representative entry (cinnamon_bg_list_get_single()). In
+ * independent mode each monitor is matched to a stored entry by connector,
+ * falling back to the logical-monitor index (when @indices is given) so a
+ * per-monitor layout survives connector-name changes across X11/Wayland
+ * sessions; an unconfigured monitor inherits its nearest matched neighbour
+ * (left preferred, then right), and if nothing matches at all every monitor
+ * gets the representative entry.
+ *
+ * The result is for reading: its entries are the live stored items, and one
+ * item can stand in for several monitors (all of them, in mirror mode), so
+ * mutating a result entry edits the stored configuration everywhere it
+ * appears. To edit one monitor, look its entry up with
+ * cinnamon_bg_list_get_item_for_connector() — adding one with
+ * cinnamon_bg_list_add_item() if it does not exist yet — and mutate that.
  *
  * Returns: (transfer full): a #GListModel of n #CinnamonBgItem, one per connector.
  */
@@ -480,15 +559,21 @@ cinnamon_bg_list_get_property (GObject *o, guint id, GValue *v, GParamSpec *p)
         G_OBJECT_WARN_INVALID_PROPERTY_ID (o, id, p);
 }
 
+/* In constructed rather than cinnamon_bg_list_new() so a List built with
+   g_object_new — the path bindings can take — is fully set up too. */
 static void
-cinnamon_bg_list_set_property (GObject *o, guint id, const GValue *v, GParamSpec *p)
+cinnamon_bg_list_constructed (GObject *o)
 {
     CinnamonBgList *self = CINNAMON_BG_LIST (o);
 
-    if (id == PROP_MODE)
-        self->mode = g_value_get_enum (v);
-    else
-        G_OBJECT_WARN_INVALID_PROPERTY_ID (o, id, p);
+    G_OBJECT_CLASS (cinnamon_bg_list_parent_class)->constructed (o);
+
+    self->settings = g_settings_new ("org.cinnamon.desktop.background");
+    self->changed_id = g_signal_connect (self->settings, "changed::picture-uri-list",
+                                         G_CALLBACK (on_settings_changed), self);
+    self->changed_mode_id = g_signal_connect (self->settings, "changed::background-mode",
+                                              G_CALLBACK (on_settings_changed), self);
+    cinnamon_bg_list_load (self);
 }
 
 static void
@@ -514,9 +599,9 @@ cinnamon_bg_list_finalize (GObject *o)
  * How the background behaves, mirroring the `background-mode` GSettings key.
  *
  * Read it to tell mirror from spanned — the renderer does exactly that to
- * decide whether to paint across the monitor union. Setting it only affects
- * resolution until it is written out, and only cinnamon_bg_list_save() writes
- * it.
+ * decide whether to paint across the monitor union. It is read-only: to
+ * change the mode, write the `background-mode` GSettings key and the list
+ * reloads.
  */
 
 static void
@@ -524,14 +609,16 @@ cinnamon_bg_list_class_init (CinnamonBgListClass *klass)
 {
     GObjectClass *oc = G_OBJECT_CLASS (klass);
 
+    oc->constructed = cinnamon_bg_list_constructed;
     oc->finalize = cinnamon_bg_list_finalize;
     oc->get_property = cinnamon_bg_list_get_property;
-    oc->set_property = cinnamon_bg_list_set_property;
 
-    props[PROP_MODE] = g_param_spec_enum ("mode", "Mode",
+    props[PROP_MODE] = g_param_spec_enum ("mode",
+                                          "Mode",
                                           "How monitors are matched to entries when resolving",
-                                          CINNAMON_TYPE_BG_MODE, CINNAMON_BG_MODE_MIRROR,
-                                          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
+                                          CINNAMON_TYPE_BG_MODE,
+                                          CINNAMON_BG_MODE_MIRROR,
+                                          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
     g_object_class_install_properties (oc, N_PROPS, props);
 
     /**
@@ -554,11 +641,21 @@ cinnamon_bg_list_class_init (CinnamonBgListClass *klass)
 }
 
 static void
+on_store_items_changed (GListModel *store, guint position, guint removed,
+                        guint added, CinnamonBgList *self)
+{
+    g_list_model_items_changed (G_LIST_MODEL (self), position, removed, added);
+}
+
+static void
 cinnamon_bg_list_init (CinnamonBgList *self)
 {
     self->single = cinnamon_bg_item_new ();
     self->items = g_list_store_new (CINNAMON_TYPE_BG_ITEM);
     self->mode = CINNAMON_BG_MODE_MIRROR;
+
+    g_signal_connect (self->items, "items-changed",
+                      G_CALLBACK (on_store_items_changed), self);
 }
 
 /**
@@ -575,14 +672,5 @@ cinnamon_bg_list_init (CinnamonBgList *self)
 CinnamonBgList *
 cinnamon_bg_list_new (void)
 {
-    CinnamonBgList *self = g_object_new (CINNAMON_TYPE_BG_LIST, NULL);
-
-    self->settings = g_settings_new ("org.cinnamon.desktop.background");
-    self->changed_id = g_signal_connect (self->settings, "changed::picture-uri-list",
-                                         G_CALLBACK (on_settings_changed), self);
-    self->changed_mode_id = g_signal_connect (self->settings, "changed::background-mode",
-                                              G_CALLBACK (on_settings_changed), self);
-    cinnamon_bg_list_load (self);
-
-    return self;
+    return g_object_new (CINNAMON_TYPE_BG_LIST, NULL);
 }

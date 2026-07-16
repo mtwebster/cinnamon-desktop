@@ -11,5 +11,5 @@ gnome.gtkdoc('libcinnamon-bg',
     main_xml: 'cinnamon-bg-docs.xml',
     scan_args: ['--rebuild-types', '--rebuild-sections'],
     mkdb_args: ['--xml-mode', '--output-format=xml'],
-    ignore_headers: ['cinnamon-bg-enum-types.h', 'cinnamon-bg-item-private.h'],
+    ignore_headers: ['cinnamon-bg-enum-types.h', 'cinnamon-bg-private.h'],
 )

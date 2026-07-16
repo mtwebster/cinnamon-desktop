@@ -158,15 +158,15 @@
         <listitem>
           <para>
             <emphasis>The settings panel</emphasis> owns
-            <literal>background-mode</literal> and makes configuration edits.
+            <literal>background-mode</literal>, writing the key directly, and
+            makes configuration edits.
           </para>
         </listitem>
         <listitem>
           <para>
             <emphasis>The slideshow daemon</emphasis> only advances
-            <literal>picture-uri</literal> on entries as it rotates, via
-            <link linkend="cinnamon-bg-list-set-connector-uri"><function>cinnamon_bg_list_set_connector_uri()</function></link> or
-            <link linkend="cinnamon-bg-list-save-pictures"><function>cinnamon_bg_list_save_pictures()</function></link>. It never writes
+            <literal>picture-uri</literal> on entries as it rotates, persisting
+            with <link linkend="cinnamon-bg-list-save-pictures"><function>cinnamon_bg_list_save_pictures()</function></link>. It never writes
             <literal>background-mode</literal>.
           </para>
         </listitem>
@@ -185,11 +185,11 @@
         </listitem>
       </itemizedlist>
       <para>
-        This split matters: <link linkend="cinnamon-bg-list-save"><function>cinnamon_bg_list_save()</function></link> writes
-        <literal>background-mode</literal> as well as the list, so calling it
-        from a component that only meant to change a picture writes back
-        whatever mode that component happens to be holding. Write the list alone
-        with <link linkend="cinnamon-bg-list-save-pictures"><function>cinnamon_bg_list_save_pictures()</function></link> unless you own the mode.
+        This split matters: <literal>background-mode</literal> is never written
+        through the list, so a component that only meant to change a picture
+        cannot write back whatever mode it happens to be holding.
+        <link linkend="cinnamon-bg-list-save-pictures"><function>cinnamon_bg_list_save_pictures()</function></link> persists the list alone; whoever
+        owns the mode changes it by writing the GSettings key directly.
       </para>
     </section>
   </chapter>
