@@ -417,6 +417,15 @@ test_model_and_upsert (void)
   g_assert_true (cinnamon_bg_list_get_item_for_connector (list, "DP-2") == b);
   g_assert_null (cinnamon_bg_list_get_item_for_connector (list, "DP-9"));
 
+  /* remove_item drops a stored entry (with a signal), tolerates a stranger. */
+  model_changes = 0;
+  cinnamon_bg_list_remove_item (list, a2);
+  g_assert_cmpuint (model_changes, ==, 1);
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list)), ==, 1);
+  g_assert_null (cinnamon_bg_list_get_item_for_connector (list, "DP-1"));
+  cinnamon_bg_list_remove_item (list, a);   /* never stored (upserted away): no-op */
+  g_assert_cmpuint (g_list_model_get_n_items (G_LIST_MODEL (list)), ==, 1);
+
   g_object_unref (a);
   g_object_unref (a2);
   g_object_unref (b);

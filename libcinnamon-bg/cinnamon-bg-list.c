@@ -365,6 +365,34 @@ cinnamon_bg_list_add_item (CinnamonBgList *self, CinnamonBgItem *item)
 }
 
 /**
+ * cinnamon_bg_list_remove_item:
+ * @self: a #CinnamonBgList
+ * @item: (transfer none): the entry to remove
+ *
+ * Removes @item from the list if it is stored; does nothing otherwise. This is
+ * for deliberately discarding an entry — for example the settings panel
+ * sweeping entries of no-longer-present monitors on a mode switch. Nothing in
+ * the library removes entries on its own: an unplugged monitor's entry
+ * normally survives so its layout returns with it.
+ *
+ * In-memory only: call cinnamon_bg_list_save_pictures() to persist.
+ */
+void
+cinnamon_bg_list_remove_item (CinnamonBgList *self, CinnamonBgItem *item)
+{
+    guint n = g_list_model_get_n_items (G_LIST_MODEL (self->items));
+
+    for (guint i = 0; i < n; i++) {
+        g_autoptr(CinnamonBgItem) it = g_list_model_get_item (G_LIST_MODEL (self->items), i);
+
+        if (it == item) {
+            g_list_store_remove (self->items, i);
+            return;
+        }
+    }
+}
+
+/**
  * cinnamon_bg_list_get_item_for_connector:
  * @self: a #CinnamonBgList
  * @connector: the monitor connector to look up
