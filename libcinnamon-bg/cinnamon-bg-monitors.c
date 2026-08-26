@@ -31,6 +31,7 @@ struct _CinnamonBgMonitorInfo {
     char *model;
     char *display_name;
     int x;
+    int y;
     int index;
 };
 
@@ -42,6 +43,7 @@ enum {
     INFO_PROP_MODEL,
     INFO_PROP_DISPLAY_NAME,
     INFO_PROP_X,
+    INFO_PROP_Y,
     INFO_PROP_INDEX,
     N_INFO_PROPS
 };
@@ -77,6 +79,9 @@ cinnamon_bg_monitor_info_get_property (GObject *o, guint id, GValue *v, GParamSp
     case INFO_PROP_X:
         g_value_set_int (v, self->x);
         break;
+    case INFO_PROP_Y:
+        g_value_set_int (v, self->y);
+        break;
     case INFO_PROP_INDEX:
         g_value_set_int (v, self->index);
         break;
@@ -105,6 +110,9 @@ cinnamon_bg_monitor_info_set_property (GObject *o, guint id, const GValue *v, GP
         break;
     case INFO_PROP_X:
         self->x = g_value_get_int (v);
+        break;
+    case INFO_PROP_Y:
+        self->y = g_value_get_int (v);
         break;
     case INFO_PROP_INDEX:
         self->index = g_value_get_int (v);
@@ -200,6 +208,13 @@ cinnamon_bg_monitor_info_class_init (CinnamonBgMonitorInfoClass *klass)
                           G_MININT, G_MAXINT, 0,
                           G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
 
+    info_props[INFO_PROP_Y] =
+        g_param_spec_int ("y",
+                          "Y",
+                          "The monitor's y position in the layout",
+                          G_MININT, G_MAXINT, 0,
+                          G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
+
     info_props[INFO_PROP_INDEX] =
         g_param_spec_int ("index",
                           "Index",
@@ -217,13 +232,14 @@ cinnamon_bg_monitor_info_init (CinnamonBgMonitorInfo *self)
 
 static CinnamonBgMonitorInfo *
 info_new (const char *connector, const char *model, const char *display_name,
-          int x, int index)
+          int x, int y, int index)
 {
     return g_object_new (CINNAMON_TYPE_BG_MONITOR_INFO,
                          "connector", connector,
                          "model", model,
                          "display-name", display_name,
                          "x", x,
+                         "y", y,
                          "index", index,
                          NULL);
 }
@@ -260,6 +276,7 @@ struct _CinnamonBgMonitors {
 /* A connector's slot in the layout, gathered from the logical monitors. */
 typedef struct {
     int x;
+    int y;
     int index;
 } MonitorPos;
 
@@ -302,6 +319,25 @@ enum {
 };
 static guint sigs[N_SIGS];
 
+/* Left-to-right, top-to-bottom. The model is presented in this order because
+ * it is the order consumers want: it numbers monitors the way a person reads
+ * them, and it makes "neighbour" in cinnamon_bg_list_resolve() mean the
+ * physically adjacent monitor. The window manager's own order (primary first,
+ * then by connector) carries no spatial meaning -- what needs to survive from
+ * it is the logical index, and that travels on each
+ * #CinnamonBgMonitorInfo:index rather than in the model's ordering. */
+static int
+compare_by_position (gconstpointer a, gconstpointer b)
+{
+    CinnamonBgMonitorInfo *ia = *(CinnamonBgMonitorInfo **) a;
+    CinnamonBgMonitorInfo *ib = *(CinnamonBgMonitorInfo **) b;
+
+    if (ia->x != ib->x)
+        return ia->x - ib->x;
+
+    return ia->y - ib->y;
+}
+
 static void
 on_get_current_state (GObject *source, GAsyncResult *res, gpointer user_data)
 {
@@ -343,6 +379,7 @@ on_get_current_state (GObject *source, GAsyncResult *res, gpointer user_data)
             MonitorPos *mp = g_new (MonitorPos, 1);
 
             mp->x = lx;
+            mp->y = ly;
             mp->index = lindex;
             g_hash_table_insert (pos, g_strdup (conn), mp);
         }
@@ -367,12 +404,15 @@ on_get_current_state (GObject *source, GAsyncResult *res, gpointer user_data)
 
         mp = g_hash_table_lookup (pos, conn);
         g_ptr_array_add (infos, info_new (conn, product, display_name,
-                                          mp ? mp->x : 0, mp ? mp->index : -1));
+                                          mp ? mp->x : 0, mp ? mp->y : 0,
+                                          mp ? mp->index : -1));
 
         g_variant_unref (spec);
         g_variant_unref (modes);
         g_variant_unref (mprops);
     }
+
+    g_ptr_array_sort (infos, compare_by_position);
 
     g_list_store_splice (self->monitors, 0,
                          g_list_model_get_n_items (G_LIST_MODEL (self->monitors)),

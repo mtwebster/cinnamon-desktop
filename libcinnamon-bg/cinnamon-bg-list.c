@@ -21,7 +21,7 @@
  * ## Reading
  *
  * Do not walk the stored entries to decide what a monitor should show. Call
- * cinnamon_bg_list_resolve() with every connected monitor and index into the
+ * cinnamon_bg_list_resolve() with the connected monitors and index into the
  * result: it applies the connector/index/inherit match chain and honours
  * #CinnamonBgList:mode for you, which is what the renderer paints.
  *
@@ -420,18 +420,37 @@ cinnamon_bg_list_get_item_for_connector (CinnamonBgList *self, const char *conne
  * cinnamon_bg_list_get_single:
  * @self: a #CinnamonBgList
  *
- * Returns: (transfer none): the representative background — `items[0]` when the
- *   list is non-empty (mutating it mutates that list entry), else the cached
- *   flat-key/default item. Owned by @self.
+ * Returns: (transfer none): the representative background — the entry with no
+ *   connector, which is what mirror and spanned show on every monitor
+ *   (mutating it mutates that list entry). Falls back to the head of the list,
+ *   then to the cached flat-key/default item. Owned by @self.
  */
 CinnamonBgItem *
 cinnamon_bg_list_get_single (CinnamonBgList *self)
 {
     GListModel *items = G_LIST_MODEL (self->items);
+    guint n = g_list_model_get_n_items (items);
 
-    if (g_list_model_get_n_items (items) > 0) {
+    /* The entry with no connector, not items[0]: which entry is first is an
+       artefact of insertion order and invisible to anyone reading the stored
+       list, so identifying it by content keeps mirror and spanned from
+       silently picking up whichever per-monitor entry happens to lead. */
+    for (guint i = 0; i < n; i++) {
+        g_autoptr(CinnamonBgItem) it = g_list_model_get_item (items, i);
+        const char *connector = cinnamon_bg_item_get_connector (it);
+
+        if (connector == NULL || connector[0] == '\0') {
+            g_set_object (&self->single, it);
+            return self->single;
+        }
+    }
+
+    /* No representative stored: fall back to the head so a list written by an
+       older version, or one holding only per-monitor entries, still shows
+       something rather than the flat-key default. */
+    if (n > 0) {
         g_autoptr(CinnamonBgItem) first = g_list_model_get_item (items, 0);
-        g_set_object (&self->single, first);   /* cache = list[0] */
+        g_set_object (&self->single, first);
     }
     /* else: self->single keeps the last flat-key/default from load_single */
 
@@ -487,9 +506,13 @@ fill_with_single (CinnamonBgList *self, GListStore *out, guint n)
 /**
  * cinnamon_bg_list_resolve:
  * @self: a #CinnamonBgList
- * @connectors: (array length=n) (element-type utf8): monitor connectors, left-to-right by x
- * @indices: (array length=n) (nullable): matching logical-monitor indices, or %NULL
- * @n: number of connectors
+ * @monitors: (element-type CinnamonBgMonitorInfo): the connected monitors,
+ *   left-to-right -- normally a #CinnamonBgMonitors, which is already in that
+ *   order
+ *
+ * Returns one entry per monitor in @monitors, in the same order, so the two
+ * can be walked together. Taking the model rather than the #CinnamonBgMonitors
+ * keeps this testable without a window manager on the bus.
  *
  * Decides what each monitor should show. In mirror and spanned modes every
  * monitor gets the representative entry (cinnamon_bg_list_get_single()). In
@@ -510,10 +533,10 @@ fill_with_single (CinnamonBgList *self, GListStore *out, guint n)
  * Returns: (transfer full): a #GListModel of n #CinnamonBgItem, one per connector.
  */
 GListModel *
-cinnamon_bg_list_resolve (CinnamonBgList *self, const char * const *connectors,
-                          const int *indices, guint n)
+cinnamon_bg_list_resolve (CinnamonBgList *self, GListModel *monitors)
 {
     GListStore *out = g_list_store_new (CINNAMON_TYPE_BG_ITEM);
+    guint n = g_list_model_get_n_items (monitors);
 
     /* Mirror and spanned both show the representative entry on every monitor;
        they diverge only in the renderer. */
@@ -527,9 +550,18 @@ cinnamon_bg_list_resolve (CinnamonBgList *self, const char * const *connectors,
     gboolean any = FALSE;
 
     for (guint i = 0; i < n; i++) {
-        matched[i] = find_item (items, connectors[i]);
-        if (!matched[i] && indices)
-            matched[i] = find_item_by_index (items, indices[i]);
+        g_autoptr(CinnamonBgMonitorInfo) info = g_list_model_get_item (monitors, i);
+        g_autofree char *connector = NULL;
+        int index = -1;
+
+        g_object_get (info, "connector", &connector, "index", &index, NULL);
+
+        /* An empty connector must not be looked up by name: the representative
+           entry carries one, so it would match every unnamed monitor. */
+        if (connector && connector[0] != '\0')
+            matched[i] = find_item (items, connector);
+        if (!matched[i])
+            matched[i] = find_item_by_index (items, index);
         if (matched[i])
             any = TRUE;
     }

@@ -7,6 +7,27 @@
 /* Mode is read-only on the list, so tests change it the way consumers do:
    write the background-mode key, then iterate the main context so every live
    list reloads (which also rebuilds its items — set the mode before them). */
+
+/* Monitors as resolve() sees them: a plain model of CinnamonBgMonitorInfo, so
+   the match chain is testable without a window manager on the bus. Pass -1 for
+   an index that should not match. */
+static GListModel *
+monitors (const char * const *connectors, const int *indices, guint n)
+{
+  GListStore *store = g_list_store_new (CINNAMON_TYPE_BG_MONITOR_INFO);
+
+  for (guint i = 0; i < n; i++) {
+      g_autoptr(CinnamonBgMonitorInfo) info =
+        g_object_new (CINNAMON_TYPE_BG_MONITOR_INFO,
+                      "connector", connectors[i],
+                      "index", indices ? indices[i] : -1,
+                      NULL);
+      g_list_store_append (store, info);
+  }
+
+  return G_LIST_MODEL (store);
+}
+
 static void
 set_mode (GSettings *s, const char *nick)
 {
@@ -68,7 +89,8 @@ test_resolve_inherit (void)
   cinnamon_bg_list_add_item (list, b);
 
   const char *mons[] = { "DP-1", "DP-2", "DP-3" };
-  GListModel *r = cinnamon_bg_list_resolve (list, mons, NULL, 3);
+  g_autoptr(GListModel) mm = monitors (mons, NULL, 3);
+  GListModel *r = cinnamon_bg_list_resolve (list, mm);
   g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (r, 0);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
   g_autoptr(CinnamonBgItem) r2 = g_list_model_get_item (r, 2);
@@ -90,7 +112,8 @@ test_resolve_single_mode (void)
   CinnamonBgList *list = cinnamon_bg_list_new ();
 
   const char *mons[] = { "DP-1", "DP-2" };
-  GListModel *r = cinnamon_bg_list_resolve (list, mons, NULL, 2);
+  g_autoptr(GListModel) mm = monitors (mons, NULL, 2);
+  GListModel *r = cinnamon_bg_list_resolve (list, mm);
   g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (r, 0);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
   g_assert_true (r0 == cinnamon_bg_list_get_single (list));
@@ -113,7 +136,8 @@ test_resolve_inherits_slideshow_source (void)
   cinnamon_bg_list_add_item (list, a);
 
   const char *mons[] = { "DP-1", "DP-2" };
-  GListModel *r = cinnamon_bg_list_resolve (list, mons, NULL, 2);
+  g_autoptr(GListModel) mm = monitors (mons, NULL, 2);
+  GListModel *r = cinnamon_bg_list_resolve (list, mm);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);   /* unconfigured */
   g_assert_cmpstr (cinnamon_bg_item_get_slideshow_source (r1), ==, "directory:///a");
   g_object_unref (r);
@@ -244,7 +268,8 @@ test_resolve_by_index (void)
      so we still resolve to the stored entry via the index fallback. */
   const char *mons[] = { "DP-9" };
   const int idx[] = { 0 };
-  GListModel *r = cinnamon_bg_list_resolve (list, mons, idx, 1);
+  g_autoptr(GListModel) mm = monitors (mons, idx, 1);
+  GListModel *r = cinnamon_bg_list_resolve (list, mm);
   g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (r, 0);
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (r0), ==, "file:///a.jpg");
   g_assert_cmpstr (cinnamon_bg_item_get_connector (r0), ==, "DP-1");
@@ -432,6 +457,96 @@ test_model_and_upsert (void)
   g_object_unref (list);
 }
 
+/* An empty connector must not match the representative entry by name -- that
+   entry carries an empty connector itself, so it would match every unnamed
+   monitor and defeat the index/inherit chain. */
+static void
+test_resolve_ignores_empty_connector (void)
+{
+  g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
+  CinnamonBgList *list = cinnamon_bg_list_new ();
+
+  /* The representative entry, which carries no connector of its own. */
+  CinnamonBgItem *rep = cinnamon_bg_item_new ();
+  g_object_set (rep, "picture-uri", "file:///rep.jpg", NULL);
+  cinnamon_bg_list_add_item (list, rep);
+
+  CinnamonBgItem *a = cinnamon_bg_item_new ();
+  g_object_set (a, "connector", "DP-1", "picture-uri", "file:///a.jpg", NULL);
+  cinnamon_bg_list_add_item (list, a);
+
+  const char *mons[] = { "DP-1", "" };
+  g_autoptr(GListModel) mm = monitors (mons, NULL, 2);
+  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+  g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
+
+  /* Inherits its neighbour. Matching "" by name would have found @rep. */
+  g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (r1), ==, "file:///a.jpg");
+  g_object_unref (r);
+
+  g_object_unref (rep);
+  g_object_unref (a);
+  g_object_unref (list);
+}
+
+/* One entry per monitor, in the monitors' order, so callers can walk the two
+   models together. */
+static void
+test_resolve_is_one_per_monitor (void)
+{
+  g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "independent");
+  clear_pictures (s);
+  CinnamonBgList *list = cinnamon_bg_list_new ();
+
+  CinnamonBgItem *a = cinnamon_bg_item_new ();
+  g_object_set (a, "connector", "DP-2", "picture-uri", "file:///b.jpg", NULL);
+  cinnamon_bg_list_add_item (list, a);
+
+  const char *mons[] = { "DP-1", "DP-2", "DP-3", "DP-4" };
+  g_autoptr(GListModel) mm = monitors (mons, NULL, 4);
+  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+
+  g_assert_cmpuint (g_list_model_get_n_items (r), ==, 4);
+  g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
+  g_assert_cmpstr (cinnamon_bg_item_get_connector (r1), ==, "DP-2");
+  g_object_unref (r);
+
+  g_object_unref (a);
+  g_object_unref (list);
+}
+
+
+/* The representative is found by having no connector, not by being first.
+   Insertion order is invisible to anyone reading the stored list, so mirror
+   and spanned must not depend on it. */
+static void
+test_single_is_the_connectorless_entry (void)
+{
+  g_autoptr(GSettings) s = g_settings_new ("org.cinnamon.desktop.background");
+  set_mode (s, "mirror");
+  clear_pictures (s);
+  CinnamonBgList *list = cinnamon_bg_list_new ();
+
+  CinnamonBgItem *per_monitor = cinnamon_bg_item_new ();
+  g_object_set (per_monitor, "connector", "DP-1", "picture-uri", "file:///dp1.jpg", NULL);
+  cinnamon_bg_list_add_item (list, per_monitor);
+
+  CinnamonBgItem *rep = cinnamon_bg_item_new ();
+  g_object_set (rep, "picture-uri", "file:///rep.jpg", NULL);
+  cinnamon_bg_list_add_item (list, rep);      /* second, not first */
+
+  g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (cinnamon_bg_list_get_single (list)),
+                   ==, "file:///rep.jpg");
+
+  g_object_unref (per_monitor);
+  g_object_unref (rep);
+  g_object_unref (list);
+}
+
+
 int
 main (int argc, char **argv)
 {
@@ -440,9 +555,12 @@ main (int argc, char **argv)
   g_test_add_func ("/list/save-load", test_save_then_load_roundtrip);
   g_test_add_func ("/list/update-one-entry", test_update_one_entry);
   g_test_add_func ("/list/changed-narrow", test_changed_ignores_unrelated_keys);
+  g_test_add_func ("/list/single-is-connectorless", test_single_is_the_connectorless_entry);
   g_test_add_func ("/list/single-is-head", test_single_is_list_head_identity);
   g_test_add_func ("/list/model-and-upsert", test_model_and_upsert);
   g_test_add_func ("/list/resolve-inherit", test_resolve_inherit);
+  g_test_add_func ("/list/resolve-empty-connector", test_resolve_ignores_empty_connector);
+  g_test_add_func ("/list/resolve-one-per-monitor", test_resolve_is_one_per_monitor);
   g_test_add_func ("/list/resolve-single", test_resolve_single_mode);
   g_test_add_func ("/list/resolve-slideshow-source", test_resolve_inherits_slideshow_source);
   g_test_add_func ("/list/single-from-head", test_single_from_list_head);
