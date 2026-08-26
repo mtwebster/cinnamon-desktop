@@ -253,17 +253,22 @@ info_new (const char *connector, const char *model, const char *display_name,
  * @see_also: #CinnamonBgMonitorInfo, #CinnamonBgList
  *
  * #CinnamonBgMonitors is a #GListModel of #CinnamonBgMonitorInfo — the
- * monitors that are currently connected. It exists so that a component can
- * supply cinnamon_bg_list_resolve() with the connectors and indices it needs
- * without depending on a toolkit: the information comes from the window
- * manager's `DisplayConfig` D-Bus interface rather than from GDK.
+ * monitors that are currently connected. It is what cinnamon_bg_list_resolve()
+ * matches stored entries against, and it gets there without depending on a
+ * toolkit: the information comes from the window manager's `DisplayConfig`
+ * D-Bus interface rather than from GDK.
+ *
+ * A #CinnamonBgList builds one lazily and hands it out from
+ * cinnamon_bg_list_get_monitors(), so constructing this directly is only for a
+ * component that has no list of its own.
  *
  * Loading is asynchronous. A newly constructed object is empty and fills in
  * once the window manager answers, so connect to #CinnamonBgMonitors::changed
- * and build your layout from there rather than reading the model immediately.
- * The same signal fires for hotplugs, and when the window manager appears on
- * the bus — which matters at login, when a background component can easily
- * start first.
+ * and build your layout from there rather than reading the model immediately
+ * — or, if you have a list, to #CinnamonBgList::monitors-changed, which is
+ * this signal forwarded. It also fires for hotplugs, and when the window
+ * manager appears on the bus, which matters at login when a background
+ * component can easily start first.
  */
 
 struct _CinnamonBgMonitors {
@@ -562,4 +567,33 @@ CinnamonBgMonitors *
 cinnamon_bg_monitors_new (void)
 {
     return g_object_new (CINNAMON_TYPE_BG_MONITORS, NULL);
+}
+
+/**
+ * cinnamon_bg_monitors_get_default:
+ *
+ * Gets the process-wide monitor list, creating it on the first call.
+ *
+ * The layout is the same for everyone in a process, so components that only
+ * need to read it should share one object rather than each opening a proxy of
+ * their own. #CinnamonBgList uses this, so a component that already has a list
+ * gets it for free from cinnamon_bg_list_get_monitors().
+ *
+ * The instance is dropped once the last reference goes, and a later call
+ * builds a fresh one.
+ *
+ * Returns: (transfer full): the shared #CinnamonBgMonitors
+ */
+CinnamonBgMonitors *
+cinnamon_bg_monitors_get_default (void)
+{
+    static CinnamonBgMonitors *singleton = NULL;
+
+    if (singleton)
+        return g_object_ref (singleton);
+
+    singleton = cinnamon_bg_monitors_new ();
+    g_object_add_weak_pointer (G_OBJECT (singleton), (gpointer *) &singleton);
+
+    return singleton;
 }

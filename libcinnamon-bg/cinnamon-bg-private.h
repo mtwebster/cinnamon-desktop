@@ -20,4 +20,10 @@ int                 cinnamon_bg_item_get_index        (CinnamonBgItem *self);
 void                cinnamon_bg_list_load             (CinnamonBgList *self);
 void                cinnamon_bg_list_save             (CinnamonBgList *self);
 
+/* The match chain itself, against any monitor model. cinnamon_bg_list_resolve()
+ * is this against the real layout; private so the tests can resolve against a
+ * hand-built model without a window manager on the bus. */
+GListModel         *cinnamon_bg_list_resolve_for_monitors (CinnamonBgList *self,
+                                                           GListModel     *monitors);
+
 G_END_DECLS

@@ -21,9 +21,10 @@
  * ## Reading
  *
  * Do not walk the stored entries to decide what a monitor should show. Call
- * cinnamon_bg_list_resolve() with the connected monitors and index into the
- * result: it applies the connector/index/inherit match chain and honours
- * #CinnamonBgList:mode for you, which is what the renderer paints.
+ * cinnamon_bg_list_resolve() and index into the result alongside
+ * cinnamon_bg_list_get_monitors(): it applies the connector/index/inherit
+ * match chain and honours #CinnamonBgList:mode for you, which is what the
+ * renderer paints.
  *
  * ## Writing
  *
@@ -51,6 +52,8 @@ struct _CinnamonBgList {
     CinnamonBgItem *single;     /* cache of the representative item: == list[0] when
                                    non-empty, else the flat-key/default */
     GListStore *items;          /* CinnamonBgItem, one per configured monitor */
+    CinnamonBgMonitors *monitors;   /* the shared layout, built on first use */
+    gulong monitors_changed_id; /* forwards it as ::monitors-changed */
     gulong changed_id;          /* changed::picture-uri-list */
     gulong changed_mode_id;     /* changed::background-mode */
 };
@@ -97,6 +100,7 @@ static GParamSpec *props[N_PROPS];
 
 enum {
     SIG_CHANGED,
+    SIG_MONITORS_CHANGED,
     N_SIGS
 };
 static guint sigs[N_SIGS];
@@ -503,25 +507,60 @@ fill_with_single (CinnamonBgList *self, GListStore *out, guint n)
         g_list_store_append (out, single);
 }
 
+static void
+on_monitors_changed (CinnamonBgMonitors *monitors G_GNUC_UNUSED, CinnamonBgList *self)
+{
+    g_signal_emit (self, sigs[SIG_MONITORS_CHANGED], 0);
+}
+
+/**
+ * cinnamon_bg_list_get_monitors:
+ * @self: a #CinnamonBgList
+ *
+ * Gets the monitor layout this list resolves against.
+ *
+ * The object is shared process-wide (see cinnamon_bg_monitors_get_default())
+ * and built on the first call, so a component that has a list never has to
+ * construct one itself. Use this to read a monitor's connector, index or
+ * display name; to be told when the layout changes, connect to
+ * #CinnamonBgList::monitors-changed rather than to this object, so that a
+ * handler outlives neither the object it is connected to nor the list.
+ *
+ * Loading is asynchronous, so a freshly built layout is empty and fills in
+ * once the window manager answers.
+ *
+ * Returns: (transfer none): the #CinnamonBgMonitors, owned by @self
+ */
+CinnamonBgMonitors *
+cinnamon_bg_list_get_monitors (CinnamonBgList *self)
+{
+    if (!self->monitors) {
+        self->monitors = cinnamon_bg_monitors_get_default ();
+        self->monitors_changed_id = g_signal_connect (self->monitors, "changed",
+                                                      G_CALLBACK (on_monitors_changed), self);
+    }
+
+    return self->monitors;
+}
+
 /**
  * cinnamon_bg_list_resolve:
  * @self: a #CinnamonBgList
- * @monitors: (element-type CinnamonBgMonitorInfo): the connected monitors,
- *   left-to-right -- normally a #CinnamonBgMonitors, which is already in that
- *   order
  *
- * Returns one entry per monitor in @monitors, in the same order, so the two
- * can be walked together. Taking the model rather than the #CinnamonBgMonitors
- * keeps this testable without a window manager on the bus.
+ * Decides what each connected monitor should show.
  *
- * Decides what each monitor should show. In mirror and spanned modes every
- * monitor gets the representative entry (cinnamon_bg_list_get_single()). In
+ * Returns one entry per monitor, in cinnamon_bg_list_get_monitors()' order, so
+ * the two can be walked together. In mirror and spanned modes every monitor
+ * gets the representative entry (cinnamon_bg_list_get_single()). In
  * independent mode each monitor is matched to a stored entry by connector,
- * falling back to the logical-monitor index (when @indices is given) so a
- * per-monitor layout survives connector-name changes across X11/Wayland
- * sessions; an unconfigured monitor inherits its nearest matched neighbour
- * (left preferred, then right), and if nothing matches at all every monitor
- * gets the representative entry.
+ * falling back to the logical-monitor index so a per-monitor layout survives
+ * connector-name changes across X11/Wayland sessions; an unconfigured monitor
+ * inherits its nearest matched neighbour (left preferred, then right), and if
+ * nothing matches at all every monitor gets the representative entry.
+ *
+ * The layout loads asynchronously, so this resolves nothing until the window
+ * manager has answered — connect to #CinnamonBgList::monitors-changed and
+ * resolve again from there.
  *
  * The result is for reading: its entries are the live stored items, and one
  * item can stand in for several monitors (all of them, in mirror mode), so
@@ -530,10 +569,18 @@ fill_with_single (CinnamonBgList *self, GListStore *out, guint n)
  * cinnamon_bg_list_get_item_for_connector() — adding one with
  * cinnamon_bg_list_add_item() if it does not exist yet — and mutate that.
  *
- * Returns: (transfer full): a #GListModel of n #CinnamonBgItem, one per connector.
+ * Returns: (transfer full): a #GListModel of #CinnamonBgItem, one per monitor.
  */
 GListModel *
-cinnamon_bg_list_resolve (CinnamonBgList *self, GListModel *monitors)
+cinnamon_bg_list_resolve (CinnamonBgList *self)
+{
+    GListModel *monitors = G_LIST_MODEL (cinnamon_bg_list_get_monitors (self));
+
+    return cinnamon_bg_list_resolve_for_monitors (self, monitors);
+}
+
+GListModel *
+cinnamon_bg_list_resolve_for_monitors (CinnamonBgList *self, GListModel *monitors)
 {
     GListStore *out = g_list_store_new (CINNAMON_TYPE_BG_ITEM);
     guint n = g_list_model_get_n_items (monitors);
@@ -650,6 +697,11 @@ cinnamon_bg_list_finalize (GObject *o)
     g_clear_object (&self->single);
     g_clear_object (&self->items);
 
+    if (self->monitors && self->monitors_changed_id)
+        g_clear_signal_handler (&self->monitors_changed_id, self->monitors);
+
+    g_clear_object (&self->monitors);
+
     G_OBJECT_CLASS (cinnamon_bg_list_parent_class)->finalize (o);
 }
 
@@ -698,6 +750,34 @@ cinnamon_bg_list_class_init (CinnamonBgListClass *klass)
     sigs[SIG_CHANGED] = g_signal_new ("changed", G_TYPE_FROM_CLASS (klass),
                                       G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                                       G_TYPE_NONE, 0);
+
+    /**
+     * CinnamonBgList::monitors-changed:
+     * @self: the #CinnamonBgList
+     *
+     * Emitted when the monitor layout has been reloaded: the initial
+     * asynchronous load, a hotplug, or the window manager appearing on the
+     * bus. A handler should re-resolve and repaint.
+     *
+     * This is #CinnamonBgMonitors::changed forwarded, so that a component
+     * connects to one object and, more to the point, disconnects from one
+     * object -- the layout belongs to the list and dies with it.
+     *
+     * It is separate from #CinnamonBgList::changed because the two mean
+     * different things: the stored configuration changing is not the same
+     * event as the set of monitors changing, and a component may well want to
+     * do different work for each.
+     *
+     * The layout is built on first use, so this cannot fire until something
+     * has asked for it -- cinnamon_bg_list_resolve() or
+     * cinnamon_bg_list_get_monitors(). Connecting alone does not start it, the
+     * same way a #GSettings that nobody reads never reports a change. In
+     * practice anything that cares has already resolved once, but a component
+     * that means to sit and wait for a hotplug must resolve first.
+     */
+    sigs[SIG_MONITORS_CHANGED] = g_signal_new ("monitors-changed", G_TYPE_FROM_CLASS (klass),
+                                               G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                                               G_TYPE_NONE, 0);
 }
 
 static void

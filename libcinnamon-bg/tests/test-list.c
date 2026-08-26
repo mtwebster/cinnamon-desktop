@@ -90,7 +90,7 @@ test_resolve_inherit (void)
 
   const char *mons[] = { "DP-1", "DP-2", "DP-3" };
   g_autoptr(GListModel) mm = monitors (mons, NULL, 3);
-  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+  GListModel *r = cinnamon_bg_list_resolve_for_monitors (list, mm);
   g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (r, 0);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
   g_autoptr(CinnamonBgItem) r2 = g_list_model_get_item (r, 2);
@@ -113,7 +113,7 @@ test_resolve_single_mode (void)
 
   const char *mons[] = { "DP-1", "DP-2" };
   g_autoptr(GListModel) mm = monitors (mons, NULL, 2);
-  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+  GListModel *r = cinnamon_bg_list_resolve_for_monitors (list, mm);
   g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (r, 0);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
   g_assert_true (r0 == cinnamon_bg_list_get_single (list));
@@ -137,7 +137,7 @@ test_resolve_inherits_slideshow_source (void)
 
   const char *mons[] = { "DP-1", "DP-2" };
   g_autoptr(GListModel) mm = monitors (mons, NULL, 2);
-  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+  GListModel *r = cinnamon_bg_list_resolve_for_monitors (list, mm);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);   /* unconfigured */
   g_assert_cmpstr (cinnamon_bg_item_get_slideshow_source (r1), ==, "directory:///a");
   g_object_unref (r);
@@ -269,7 +269,7 @@ test_resolve_by_index (void)
   const char *mons[] = { "DP-9" };
   const int idx[] = { 0 };
   g_autoptr(GListModel) mm = monitors (mons, idx, 1);
-  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+  GListModel *r = cinnamon_bg_list_resolve_for_monitors (list, mm);
   g_autoptr(CinnamonBgItem) r0 = g_list_model_get_item (r, 0);
   g_assert_cmpstr (cinnamon_bg_item_get_picture_uri (r0), ==, "file:///a.jpg");
   g_assert_cmpstr (cinnamon_bg_item_get_connector (r0), ==, "DP-1");
@@ -479,7 +479,7 @@ test_resolve_ignores_empty_connector (void)
 
   const char *mons[] = { "DP-1", "" };
   g_autoptr(GListModel) mm = monitors (mons, NULL, 2);
-  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+  GListModel *r = cinnamon_bg_list_resolve_for_monitors (list, mm);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
 
   /* Inherits its neighbour. Matching "" by name would have found @rep. */
@@ -507,7 +507,7 @@ test_resolve_is_one_per_monitor (void)
 
   const char *mons[] = { "DP-1", "DP-2", "DP-3", "DP-4" };
   g_autoptr(GListModel) mm = monitors (mons, NULL, 4);
-  GListModel *r = cinnamon_bg_list_resolve (list, mm);
+  GListModel *r = cinnamon_bg_list_resolve_for_monitors (list, mm);
 
   g_assert_cmpuint (g_list_model_get_n_items (r), ==, 4);
   g_autoptr(CinnamonBgItem) r1 = g_list_model_get_item (r, 1);
