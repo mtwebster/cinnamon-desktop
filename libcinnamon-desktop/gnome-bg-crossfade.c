@@ -214,7 +214,7 @@ gnome_bg_crossfade_init (GnomeBGCrossfade *fade)
  *
  * Return value: the new #GnomeBGCrossfade
  *
- * Deprecated: 6.8: csd-background draws and fades the background itself now; use libcinnamon-bg (CinnamonBgList) for the background model.
+ * Deprecated: 6.8: Cinnamon's background service draws and fades the background itself now.
  **/
 GnomeBGCrossfade *
 gnome_bg_crossfade_new (int width,
@@ -283,7 +283,7 @@ tile_surface (cairo_surface_t *surface,
  * Return value: %TRUE if successful, or %FALSE if the surface
  * could not be copied.
  *
- * Deprecated: 6.8: csd-background draws and fades the background itself now; use libcinnamon-bg (CinnamonBgList) for the background model.
+ * Deprecated: 6.8: Cinnamon's background service draws and fades the background itself now.
  **/
 gboolean
 gnome_bg_crossfade_set_start_surface (GnomeBGCrossfade *fade,
@@ -330,7 +330,7 @@ get_current_time (void)
  * Return value: %TRUE if successful, or %FALSE if the surface
  * could not be copied.
  *
- * Deprecated: 6.8: csd-background draws and fades the background itself now; use libcinnamon-bg (CinnamonBgList) for the background model.
+ * Deprecated: 6.8: Cinnamon's background service draws and fades the background itself now.
  **/
 gboolean
 gnome_bg_crossfade_set_end_surface (GnomeBGCrossfade *fade,
@@ -501,7 +501,7 @@ on_finished (GnomeBGCrossfade *fade)
  * be called. If animations are disabled, the crossfade is skipped,
  * and the window background is set immediately to the end surface.
  *
- * Deprecated: 6.8: csd-background draws and fades the background itself now; use libcinnamon-bg (CinnamonBgList) for the background model.
+ * Deprecated: 6.8: Cinnamon's background service draws and fades the background itself now.
  **/
 void
 gnome_bg_crossfade_start (GnomeBGCrossfade *fade,
@@ -550,7 +550,7 @@ gnome_bg_crossfade_start (GnomeBGCrossfade *fade,
  *
  * Return value: %TRUE if fading, or %FALSE if not fading
  *
- * Deprecated: 6.8: csd-background draws and fades the background itself now; use libcinnamon-bg (CinnamonBgList) for the background model.
+ * Deprecated: 6.8: Cinnamon's background service draws and fades the background itself now.
  **/
 gboolean
 gnome_bg_crossfade_is_started (GnomeBGCrossfade *fade)
@@ -568,7 +568,7 @@ gnome_bg_crossfade_is_started (GnomeBGCrossfade *fade)
  * happening.  It's harmless to call this function if @fade is
  * already stopped.
  *
- * Deprecated: 6.8: csd-background draws and fades the background itself now; use libcinnamon-bg (CinnamonBgList) for the background model.
+ * Deprecated: 6.8: Cinnamon's background service draws and fades the background itself now.
  **/
 void
 gnome_bg_crossfade_stop (GnomeBGCrossfade *fade)

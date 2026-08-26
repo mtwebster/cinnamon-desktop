@@ -29,9 +29,9 @@
 #error    GnomeBGCrossfade is unstable API. You must define GNOME_DESKTOP_USE_UNSTABLE_API before including gnome-bg-crossfade.h
 #endif
 
-/* GnomeBGCrossfade is deprecated since 6.8. csd-background draws and fades
- * the background itself now; this code is kept only for existing external
- * users and receives no new features. */
+/* GnomeBGCrossfade is deprecated since 6.8. Cinnamon's background service
+ * draws and fades the background itself now; this code is kept only for
+ * existing external users and receives no new features. */
 
 #include <gdk/gdk.h>
 

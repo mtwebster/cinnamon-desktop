@@ -124,12 +124,7 @@ subdir('install-scripts')
 subdir('po')
 subdir('libcinnamon-desktop')
 subdir('libcvc')
-subdir('libcinnamon-bg')
 subdir('schemas')
-
-if get_option('docs')
-  subdir('docs')
-endif
 
 message('\n'.join([
   '',
